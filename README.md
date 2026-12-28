@@ -26,6 +26,7 @@ npm run typecheck
 | Colors, type, layout | `src/app/globals.css` |
 | The opening: timings, droplets, impact points | `src/opening/config.ts`, `src/opening/timelines.ts` |
 | Camera positions and the dragon's poses | `src/gl/poses.ts` |
+| How the dragon looks, moves and answers; using your own Blender model | [docs/DRAGON.md](docs/DRAGON.md) |
 | The dragon's head and legs | `tools/sculpt/`, then `npm run sculpt` |
 
 Set `NEXT_PUBLIC_SITE_URL` to the site's address when you deploy, so shared links show the preview image.

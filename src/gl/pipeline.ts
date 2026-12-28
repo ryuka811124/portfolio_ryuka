@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, Camera, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, Scene, ShaderMaterial,
-  Vector2, Vector3, Vector4, WebGLRenderTarget, type IUniform, type Texture, type WebGLRenderer,
+  Vector2, Vector3, Vector4, WebGLRenderTarget, type IUniform, type Object3D, type Texture, type WebGLRenderer,
 } from "three";
 import { CLEARED, IMPACTS } from "@/opening/config";
 import { NOISE } from "./glsl";
@@ -100,6 +100,8 @@ void main(){
 /** Scene → droplets → bloom → screen, with a small water simulation bending the result. */
 export class Pipeline {
   readonly scene: WebGLRenderTarget;
+  /** What stands behind the dragon, small and with mip levels: the glass bends this. */
+  readonly behind: WebGLRenderTarget;
   /** Seconds since the first impact of the opening; the screen is dark below 0 and clear from CLEARED. */
   readonly impact = { value: -99 };
   readonly hits = { value: IMPACTS.map((p) => new Vector3(...p)) };
@@ -118,6 +120,7 @@ export class Pipeline {
   constructor(private renderer: WebGLRenderer, time: IUniform, samples: number, levels: number) {
     const rt = (o = {}) => new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, ...o });
     this.scene = rt({ depthBuffer: true, samples, generateMipmaps: true, minFilter: LinearMipmapLinearFilter }); // small droplets read small copies
+    this.behind = rt({ depthBuffer: true, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
     this.mixed = rt();
     for (let i = 0; i < levels; i++) { this.levels.push(rt()); this.ups.push(rt()); }
     this.water = [rt(), rt()];
@@ -148,6 +151,7 @@ export class Pipeline {
   setSize(w: number, h: number) {
     this.aspect.value = w / h;
     this.scene.setSize(w, h); this.mixed.setSize(w, h);
+    this.behind.setSize(Math.ceil(w / 2), Math.ceil(h / 2));
     this.levels.forEach((l, i) => {
       const s = 2 ** (i + 1), lw = Math.max(2, Math.round(w / s)), lh = Math.max(2, Math.round(h / s));
       l.setSize(lw, lh); this.ups[i].setSize(lw, lh);
@@ -171,8 +175,14 @@ export class Pipeline {
     }
   }
 
-  render(scene: Scene, over: Scene, camera: Camera) {
+  render(scene: Scene, over: Scene, camera: Camera, dragon: Object3D, haze: IUniform<number>) {
     const r = this.renderer;
+    dragon.visible = false;
+    const calm = haze.value;
+    haze.value = calm * 3.5; // the shafts of light are stronger inside the glass than around it
+    r.setRenderTarget(this.behind); r.clear(); r.render(scene, camera);
+    dragon.visible = true;
+    haze.value = calm;
     r.setRenderTarget(this.scene); r.clear(); r.render(scene, camera);
     this.pass(this.m.copy, this.mixed);
     r.setRenderTarget(this.mixed); r.render(over, camera);
@@ -196,7 +206,7 @@ export class Pipeline {
   }
 
   dispose() {
-    [this.scene, this.mixed, ...this.levels, ...this.ups, ...this.water].forEach((t) => t.dispose());
+    [this.scene, this.behind, this.mixed, ...this.levels, ...this.ups, ...this.water].forEach((t) => t.dispose());
     Object.values(this.m).forEach((m) => m.dispose());
     this.quad.geometry.dispose();
   }

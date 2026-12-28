@@ -147,8 +147,7 @@ app/layout
 │   │   ├─ LoadingScreen number, light, dust
 │   │   └─ src/opening   config, progress, ink sampling, GSAP timelines
 │   └─ gl/Stage          clock, camera, quality control
-│       ├─ Spine         body line: springs, arc length, frames
-│       ├─ Dragon        head, legs, scales, fins, mane, whiskers
+│       ├─ src/dragon    a module of its own, see DRAGON.md
 │       ├─ Wordmark      struck-silver letters
 │       ├─ OpeningDrops  instanced water spheres of the opening
 │       ├─ Droplets      refracting water in the scene
@@ -167,10 +166,12 @@ A section chooses its camera with one attribute, `data-shot="eye"`. The page and
 
 | Input | Response |
 | --- | --- |
-| Move the pointer | The head turns to follow, droplets part, the water ripples |
+| Move the pointer or a finger | The eye follows first, then the head, then the neck and front of the body. Droplets part, the water ripples |
+| Leave it alone | The dragon breathes, floats, blinks and looks around |
+| Point at, focus or touch a discipline or a project | Its part of the dragon answers: light runs down the spine, a wave lifts the scales, the pupil opens, or the whiskers reach out |
 | Click or tap empty space | Ripple, and a pulse of light along the body |
 | “Wake the dragon” | The same pulse, for keyboard users |
-| Scroll | The camera moves between shots. Normal scrolling is never blocked |
+| Scroll | The camera moves between shots, and fast scrolling carries the body along. Normal scrolling is never blocked |
 | Hover a plate | Edge turns to ice, the line in the figure starts to flow |
 | “Pause motion” | Stops all ambient movement. The choice is remembered |
 

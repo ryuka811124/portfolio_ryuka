@@ -1,8 +1,8 @@
 import {
-  BufferAttribute, BufferGeometry, Color, MathUtils, Mesh, PerspectiveCamera, Scene, ShaderMaterial, Vector3, WebGLRenderer,
+  BufferAttribute, BufferGeometry, Color, MathUtils, Mesh, PerspectiveCamera, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderer,
   LinearSRGBColorSpace, NoToneMapping,
 } from "three";
-import { Dragon, type Shared } from "./dragon";
+import { Life, Spine, loadDragon, type DragonActor, type Shared, type Topic } from "@/dragon";
 import { Droplets } from "./droplets";
 import { DROPS } from "@/opening/config";
 import type { Asset } from "@/opening/progress";
@@ -11,8 +11,6 @@ import { NOISE, STUDIO } from "./glsl";
 import { OpeningDrops } from "./openingDrops";
 import { Pipeline } from "./pipeline";
 import { TALL, WIDE, type Shot, type ShotName } from "./poses";
-import { loadSculpt } from "./sculpt";
-import { Spine } from "./spine";
 import { Wordmark } from "./wordmark";
 
 const BACKDROP = /* glsl */ `
@@ -52,7 +50,8 @@ export class Stage {
   private scene = new Scene();
   private over = new Scene();
   private spine: Spine;
-  private dragon!: Dragon;
+  private dragon!: DragonActor;
+  private life = new Life();
   private droplets: Droplets;
   private openingDrops: OpeningDrops | null = null;
   /** What the opening timelines animate. */
@@ -67,7 +66,7 @@ export class Stage {
   private to: ShotName = "hero";
   private mix = 0;
   private now: Omit<Shot, "pose">;
-  private pointer = { x: 0, y: 0, tx: 0, ty: 0, seen: false };
+  private pointer = { x: 0, y: 0, tx: 0, ty: 0, seen: false, idle: Infinity };
   private opened = false;
   private pulse = -1;
   private raf = 0;
@@ -93,9 +92,11 @@ export class Stage {
     this.spine = new Spine(this.shots().hero.pose);
     this.shared = {
       uTime: { value: 0 }, uKey: { value: 1 }, uPulse: { value: new Vector3(-9, 0, 0) }, uFog: { value: 17.5 },
-      uForm: { value: 0 }, uSpine: { value: this.spine.texture },
+      uForm: { value: 0 }, uSpine: { value: this.spine.texture }, uBreath: { value: 0 }, uFocus: { value: this.life.focus },
+      uBehind: { value: null }, uPx: { value: new Vector2(1, 1) },
     };
     this.pipeline = new Pipeline(renderer, this.shared.uTime, this.light ? 2 : 4, this.light ? 4 : 5);
+    this.shared.uBehind.value = this.pipeline.behind.texture;
     this.droplets = new Droplets(this.shared, this.pipeline.scene.texture, this.light ? 60 : 130);
     this.over.add(this.droplets.mesh);
     const { impact, hits } = this.pipeline;
@@ -124,14 +125,12 @@ export class Stage {
     if (o.still) this.spine.sway = 0;
   }
 
-  /** Loads the sculpts, builds the dragon and compiles every shader before the first visible frame. */
+  /** Loads the dragon and compiles every shader before the first visible frame. */
   async load() {
-    const suffix = this.light ? "-light" : "";
-    const part = [0, 0], report = () => this.o.onProgress?.("models", part[0] * 0.75 + part[1] * 0.25);
-    const [head, leg] = await Promise.all(["head", "leg"].map((n, i) =>
-      loadSculpt(`/models/${n}${suffix}.bin`, (f) => { part[i] = f; report(); })));
-    this.dragon = new Dragon(this.shared, this.spine, head, leg, this.light);
-    this.scene.add(this.dragon.group);
+    this.dragon = await loadDragon({
+      shared: this.shared, spine: this.spine, light: this.light, onProgress: (v) => this.o.onProgress?.("models", v),
+    });
+    this.scene.add(this.dragon.root);
     this.resize();
     await Promise.all([this.renderer.compileAsync(this.scene, this.camera), this.renderer.compileAsync(this.over, this.camera)]);
     this.o.onProgress?.("shaders", 0.6);
@@ -198,11 +197,18 @@ export class Stage {
     else if (this.paused) { this.dirty = true; this.start(); }
   }
 
+  /** The part of the dragon that belongs to a discipline answers; null lets it rest. */
+  focus(topic: Topic | null, level = 1) {
+    this.life.setFocus(topic, level);
+    this.dirty = true;
+  }
+
+  /** Pointer or finger, in pixels. */
   move(x: number, y: number) {
     const p = this.pointer, nx = (x / innerWidth) * 2 - 1, ny = -((y / innerHeight) * 2 - 1);
     const speed = Math.hypot(nx - p.tx, ny - p.ty);
     if (p.seen && !this.o.still) this.pipeline.touch(x / innerWidth, 1 - y / innerHeight, Math.min(0.16, speed * 1.1), 0.018);
-    p.tx = nx; p.ty = ny; p.seen = true;
+    p.tx = nx; p.ty = ny; p.seen = true; p.idle = 0;
   }
 
   resize() {
@@ -212,6 +218,7 @@ export class Stage {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, cap) * this.scale);
     this.renderer.setSize(w, h, false);
     this.pipeline.setSize(this.o.canvas.width, this.o.canvas.height);
+    this.shared.uPx.value.set(1 / this.o.canvas.width, 1 / this.o.canvas.height);
     this.aspect.value = w / h;
     this.camera.aspect = w / h;
     this.droplets.uniforms.uAspect.value.set(h / w, 1);
@@ -272,7 +279,8 @@ export class Stage {
 
   /** Advances by dt seconds and draws. Public so tests can step it. */
   frame(dt: number) {
-    const still = this.o.still, t = (this.shared.uTime.value += still ? 0 : dt), n = this.now, p = this.pointer;
+    const still = this.o.still, n = this.now, p = this.pointer;
+    if (!still) this.shared.uTime.value += dt;
     this.applyShot(dt);
 
     const pulse = this.shared.uPulse.value as Vector3;
@@ -282,17 +290,27 @@ export class Stage {
       if (this.pulse > 2.7) this.pulse = -1;
     } else pulse.set(-9, 0, 0);
 
-    const follow = still ? 0 : n.look;
+    const y = typeof scrollY === "number" ? scrollY : 0, moved = y - this.lastScroll;
+    this.lastScroll = y;
+    p.idle += dt;
     p.x = damp(p.x, p.tx, 2.6, dt); p.y = damp(p.y, p.ty, 2.6, dt);
-    this.spine.look.x = p.x * 0.42 * follow;
-    this.spine.look.y = -p.y * 0.26 * follow;
-    this.spine.sway = still ? 0 : 1;
-    if (still) this.spine.snap(); // before the update, so the frame shows the new pose
-    this.spine.update(dt);
-    this.dragon.update(t);
+    const life = this.life, spine = this.spine;
+    // a jump to another part of the page is not a push
+    const scroll = dt > 0 && Math.abs(moved) < innerHeight ? moved / innerHeight / dt : 0;
+    life.update(dt, { x: p.tx, y: p.ty, idle: p.idle, scroll }, still);
+    spine.look.x = life.look.x * 0.42 * n.look;
+    spine.look.y = -life.look.y * 0.26 * n.look;
+    spine.lean.x = life.lean.x * n.look; spine.lean.y = life.lean.y * n.look;
+    spine.surge = life.surge;
+    this.shared.uBreath.value = life.breath;
+    spine.sway = still ? 0 : 1;
+    if (still) spine.snap(); // before the update, so the frame shows the new pose
+    spine.update(dt);
+    this.dragon.update(still ? 0 : dt, life);
     this.dragon.eye.value = n.eye * (1 + 0.8 * (this.pulse >= 0 ? Math.max(0, 1 - this.pulse) : 0));
     this.dragon.signal.value = still ? n.signal * 0.6 : n.signal;
-    this.shared.uKey.value = n.key;
+    const f = life.focus, most = Math.max(f.x, f.y, f.z, f.w);
+    this.shared.uKey.value = n.key * (1 - 0.3 * most * n.key); // the lamps step back so the answering part stands out
     this.haze.value = n.haze;
     this.droplets.uniforms.uAmount.value = n.droplets;
     this.wordmark.show.value = n.wordmark;
@@ -312,15 +330,13 @@ export class Stage {
     const reach = p.seen ? (2.5 - c.position.z) / (_v.z || -1) : 0;
     if (reach > 0) (this.droplets.uniforms.uPointer.value as Vector3).copy(c.position).addScaledVector(_v, reach);
 
-    const y = typeof scrollY === "number" ? scrollY : 0;
-    if (!still) this.droplets.uniforms.uDrift.value += MathUtils.clamp(y - this.lastScroll, -200, 200) * 0.0012;
-    this.lastScroll = y;
+    if (!still) this.droplets.uniforms.uDrift.value += MathUtils.clamp(moved, -200, 200) * 0.0012;
 
     this.waterDebt = Math.min(this.waterDebt + dt * 60, 3);
     const steps = Math.floor(this.waterDebt);
     this.waterDebt -= steps;
     this.pipeline.stepWater(steps);
-    this.pipeline.render(this.scene, this.over, c);
+    this.pipeline.render(this.scene, this.over, c, this.dragon.root, this.haze);
   }
 
   dispose() {

@@ -1,12 +1,14 @@
 import {
   BufferAttribute, BufferGeometry, DoubleSide, FrontSide, Group, InstancedBufferAttribute, InstancedBufferGeometry,
-  Matrix4, Mesh, Quaternion, ShaderMaterial, Vector3, type IUniform,
+  Matrix4, Mesh, Quaternion, ShaderMaterial, Vector2, Vector3, type IUniform,
 } from "three";
-import { NOISE, SHADE, SPINE, STUDIO } from "./glsl";
-import type { Sculpt } from "./sculpt";
+import { NOISE, SHADE, STUDIO } from "@/gl/glsl";
+import { girthAt } from "./girth";
+import { GLASS, SPINE } from "./glsl";
+import type { Life } from "./life";
+import { loadSculpt, type Sculpt } from "./sculpt";
 import { SPINE_N, type Spine } from "./spine";
-
-export type Shared = Record<"uTime" | "uKey" | "uPulse" | "uFog" | "uForm" | "uSpine", IUniform>;
+import type { DragonActor, DragonOptions, Shared } from "./types";
 
 const seeded = (seed: number) => () => {
   seed = (seed * 16807) % 2147483647;
@@ -26,8 +28,8 @@ void main(){
 }`;
 const SCULPT_FRAG = /* glsl */ `
 varying vec3 vN, vP, vL; varying vec4 vE; varying float vZ;
-uniform float uS, uEye;
-${NOISE}${STUDIO}${SHADE}
+uniform float uS, uEye, uBlink; uniform vec2 uGaze;
+${NOISE}${STUDIO}${SHADE}${GLASS}
 uniform float uForm;
 varying mat3 vToWorld;
 /** Overlapping scales, as height in sculpt space. */
@@ -55,6 +57,7 @@ void main(){
     ndv = clamp(dot(n, v), 0., 1.);
     ao *= mix(1., .45 + .55 * smoothstep(0., .35, h), coat);
   }
+  n = liquid(n, vP, .16 * step(m, .7)); ndv = clamp(dot(n, v), 0., 1.);
   float bare = step(m, .1) * (1. - coat);
   if (bare > .01 && uS < .5){
     // the muzzle: small pebbled skin, tighter towards the nose
@@ -73,17 +76,25 @@ void main(){
   if (m > .12 && m < .4) { tint = vec3(.46, .51, .56) * mix(.6, 1., ridge); rough = .3; }
   if (m >= .4 && m < .7) { tint = vec3(.10, .17, .22); rough = .3; }
   vec3 c = metal(n, v, vP, ao, tint, rough);
+  // glass between silver ridges; horns and talons (.12-.4) are the clearest part
+  float clear = m < .1 ? .58 * (1. - ridge) : m < .4 ? .7 : m < .7 ? .4 : 0.;
+  vec3 through = glass(n, v, vP, mix(.95, .35, ndv) + groove * .3) * mix(.35, 1., ao);
+  c = mix(c, through, clear);
   if (m > .75){
     // a slit pupil in a lens of ice; local +x/+z axes, mirrored per side
     vec3 q = normalize(vL - vec3(sign(vL.x) * .325, .315, .2));
     vec3 ax = normalize(vec3(sign(vL.x) * .80, .04, .60));
     vec3 sx = normalize(cross(vec3(0., 1., 0.), ax)), sy = cross(ax, sx);
-    vec2 e = vec2(dot(q, sx), dot(q, sy)); float r = length(e);
-    float slit = smoothstep(.035, .11, abs(e.x) + e.y * e.y * .30);
+    vec2 e = vec2(dot(q, sx), dot(q, sy)), lid = e; e -= uGaze; float r = length(e);
+    float wide = .035 + .05 * uFocus.z; // interest opens the pupil
+    float slit = smoothstep(wide, wide + .075, abs(e.x) + e.y * e.y * .30);
     float fib = .6 + .4 * vnoise(vec3(atan(e.y, e.x) * 9., r * 5., 1.));
     vec3 iris = mix(vec3(.42, .78, .95), vec3(.02, .16, .36), smoothstep(.12, .66, r)) * fib * fib;
     iris *= slit * smoothstep(.86, .5, r) * step(0., dot(q, ax));
-    c = iris * uEye * (.35 + .65 * ao) + studio(reflect(-v, n), .02) * (.05 + pow(1. - ndv, 4.));
+    vec3 skin = c;
+    c = iris * uEye * (1. + .9 * uFocus.z) * (.35 + .65 * ao) + studio(reflect(-v, n), .02) * (.05 + pow(1. - ndv, 4.));
+    float open = (1. - uBlink) * .95;
+    c = mix(skin * .8, c, uBlink < .01 ? 1. : smoothstep(-.06, .02, open - abs(lid.y + .12 * uBlink)));
   }
   c += pulseLight(uS) * (.05 + .5 * pow(1. - ndv, 2.) + .3 * groove) * ao;
   c += ICE * 2.6 * smoothstep(.09, 0., edge) * step(f, .999);
@@ -122,9 +133,9 @@ function blade(cols: number, rows: number, shape: (u: number, v: number) => [num
 const SCALE_VERT = /* glsl */ `
 attribute vec4 aPlace; // s, angle, length, width
 attribute vec2 aSeed;  // random, kind (0 scale, 1 belly plate)
-varying vec3 vN, vP; varying vec2 vUv; varying float vS, vZ, vF, vKind, vRnd;
+varying vec3 vN, vP; varying vec2 vUv; varying float vS, vZ, vF, vKind, vRnd, vWave, vBack;
 ${NOISE}${SPINE}
-uniform float uTime;
+uniform float uTime; uniform vec4 uFocus;
 vec3 place(vec3 l, float ang){
   float s = aPlace.x + l.y * aPlace.z;
   Frame f = frameAt(s);
@@ -136,7 +147,10 @@ void main(){
   vUv = uv; vS = aPlace.x; vKind = aSeed.y; vRnd = aSeed.x;
   // the coat lifts slightly as the body bends and breathes
   vec3 l = position;
-  l.z += l.y * .05 * (1. + sin(uTime * .9 - aPlace.x * .7));
+  float ripple = .5 + .5 * sin(uTime * 2.1 - aPlace.x * 1.15 + aPlace.y * .8);
+  vWave = ripple * ripple * uFocus.y;
+  vBack = exp(-aPlace.y * aPlace.y * 2.6) * (1. - aSeed.y);
+  l.z += l.y * (.05 * (1. + sin(uTime * .9 - aPlace.x * .7)) + .07 * uBreath + .30 * vWave * (1. - aSeed.y));
   vec3 p = place(l, aPlace.y);
   float e = .06;
   vec3 px = place(l + vec3(e, 0., 0.), aPlace.y) - place(l - vec3(e, 0., 0.), aPlace.y);
@@ -157,8 +171,8 @@ void main(){
   if (uForm <= 0.) gl_Position = vec4(2., 2., 2., 1.);
 }`;
 const SCALE_FRAG = /* glsl */ `
-varying vec3 vN, vP; varying vec2 vUv; varying float vS, vZ, vF, vKind, vRnd;
-${NOISE}${STUDIO}${SHADE}
+varying vec3 vN, vP; varying vec2 vUv; varying float vS, vZ, vF, vKind, vRnd, vWave, vBack;
+${NOISE}${STUDIO}${SHADE}${GLASS}
 void main(){
   vec3 v = normalize(cameraPosition - vP), n = normalize(vN);
   if (dot(n, v) < 0.) n = normalize(n - 1.02 * dot(n, v) * v);
@@ -169,8 +183,15 @@ void main(){
   tint *= .72 + .5 * vRnd;
   tint = mix(tint, vec3(.52, .60, .68), vKind * .6);
   float ground = mix(.62, 1., smoothstep(-.9, .3, n.y)); // the underside sits in shadow
-  vec3 c = metal(n, v, vP, ao * ground, tint, mix(.3, .2, rim) + .1 * vRnd);
+  n = liquid(n, vP, .22);
   float ndv = clamp(dot(n, v), 0., 1.);
+  vec3 c = metal(n, v, vP, ao * ground, tint, mix(.3, .2, rim) + .1 * vRnd);
+  // each scale is a lens of glass set in a silver edge
+  float clear = (.80 - .16 * vKind) * (1. - .85 * clamp(rim + keel * .6, 0., 1.)) * (.8 + .25 * vRnd);
+  c = mix(c, glass(n, v, vP, mix(1., .3, ndv)) * mix(.22, 1., ao) * ground, clamp(clear, 0., 1.));
+  c += ICE * vWave * (.14 + 1.3 * rim + .5 * keel) * ao;
+  float run = pow(.5 + .5 * sin(vS * 1.5 - uTime * 3.2), 6.);
+  c += ICE * vBack * uFocus.x * (.30 + 2.4 * run) * (.45 + rim + keel) * ao;
   c += pulseLight(vS) * (rim * .9 + keel * .5 + .10) * ao;
   c += ICE * (1. - vF) * (.25 + 1.2 * pow(1. - ndv, 2.));
   gl_FragColor = vec4(fog(c, vZ), 1.);
@@ -193,7 +214,7 @@ void main(){
 }`;
 const FIN_FRAG = /* glsl */ `
 varying vec3 vN, vP; varying vec2 vUv; varying float vS, vZ, vF;
-${NOISE}${STUDIO}${SHADE}
+${NOISE}${STUDIO}${SHADE}${GLASS}
 void main(){
   vec3 v = normalize(cameraPosition - vP), n = normalize(vN);
   if (dot(n, v) < 0.) n = -n;
@@ -201,7 +222,9 @@ void main(){
   float ray = .5 + .5 * sin(vUv.x * 14. + vUv.y * 3.);
   float ao = smoothstep(-.05, .5, vUv.y);
   vec3 c = metal(n, v, vP, ao, mix(vec3(.16, .22, .28), vec3(.62, .74, .84), edge), .28);
+  c = mix(c, glass(n, v, vP, .35) * ao, .55 * (1. - edge));
   c += ICE * (.05 + .16 * ray) * vUv.y * uKey + pulseLight(vS) * (.35 + .8 * edge);
+  c += ICE * uFocus.x * (.25 + 2.4 * pow(.5 + .5 * sin(vS * 1.5 - uTime * 3.2), 6.)) * (.3 + edge) * ao;
   gl_FragColor = vec4(fog(c, vZ), vF * mix(1., .55, vUv.y * (1. - edge)));
 }`;
 
@@ -238,7 +261,7 @@ void main(){
 }`;
 const HAIR_FRAG = /* glsl */ `
 varying vec3 vN, vP; varying float vT, vX, vS, vZ, vF, vRnd;
-${NOISE}${STUDIO}${SHADE}
+${NOISE}${STUDIO}${SHADE}${GLASS}
 void main(){
   if (vF < .02) discard;
   vec3 v = normalize(cameraPosition - vP), n = normalize(vN);
@@ -246,6 +269,7 @@ void main(){
   float ao = mix(.12, 1., smoothstep(0., .45, vT)) * mix(.55, 1., vRnd);
   vec3 tint = mix(vec3(.13, .16, .20), vec3(.46, .55, .63), smoothstep(.1, 1., vT));
   vec3 c = metal(n, v, vP, ao, tint, .32);
+  c = mix(c, glass(n, v, vP, .3) * ao, .45 * smoothstep(.15, .9, vT));
   c += ICE * .10 * vT * vT * uKey + pulseLight(vS) * .45;
   gl_FragColor = vec4(fog(c, vZ), vF * smoothstep(1., .8, vT));
 }`;
@@ -254,12 +278,13 @@ void main(){
 
 const WHISKER_VERT = /* glsl */ `
 varying vec3 vN, vP; varying float vT, vZ;
-uniform float uTime, uSide, uForm;
+uniform float uTime, uSide, uForm; uniform vec4 uFocus;
 vec3 path(float t){
   float w = uTime * 1.1 - t * 4.2 + uSide;
   vec3 p = vec3(uSide * .235, .1, 1.42);
   p += vec3(uSide * (1.5 * t + .5 * t * t), .75 * t - 1.25 * t * t, .75 * sin(t * 2.6) - 3.1 * t * t);
-  p += vec3(sin(w) * .32, cos(w * .8) * .42, sin(w * .6) * .22) * t;
+  p += vec3(sin(w) * .32, cos(w * .8) * .42, sin(w * .6) * .22) * t * (1. + .5 * uFocus.w);
+  p += vec3(uSide * .5, .35, .5) * t * uFocus.w; // reaching out
   return p;
 }
 void main(){
@@ -275,13 +300,13 @@ void main(){
 const WHISKER_FRAG = /* glsl */ `
 varying vec3 vN, vP; varying float vT, vZ;
 uniform float uSignal;
-${NOISE}${STUDIO}${SHADE}
+${NOISE}${STUDIO}${SHADE}${GLASS}
 void main(){
   vec3 v = normalize(cameraPosition - vP), n = normalize(vN);
   vec3 c = metal(n, v, vP, 1., vec3(.72, .8, .87), .25) + ICE * .12 * uKey;
   // signals travelling in from the tips
   float run = fract(vT * 1.4 + uTime * .42);
-  c += ICE * uSignal * (smoothstep(.86, 1., run) * 3. + .35);
+  c += ICE * max(uSignal, uFocus.w) * (smoothstep(.86, 1., run) * 3. + .35);
   gl_FragColor = vec4(fog(c, vZ), 1.);
 }`;
 
@@ -298,27 +323,38 @@ void main(){
 }`;
 const CORE_FRAG = /* glsl */ `
 varying float vS, vZ; varying vec3 vN, vP;
-${NOISE}${STUDIO}${SHADE}
+${NOISE}${STUDIO}${SHADE}${GLASS}
 void main(){
   vec3 c = studio(normalize(vN), .9) * .02 + pulseLight(vS) * .12;
   gl_FragColor = vec4(fog(c, vZ), 1.);
 }`;
 
-export class Dragon {
-  readonly group = new Group();
+/** The dragon this site ships with: sculpted head and legs, everything else grown along the spine on the GPU. */
+export class ProceduralDragon implements DragonActor {
+  static async load({ shared, spine, light, onProgress }: DragonOptions) {
+    const part = [0, 0], suffix = light ? "-light" : "";
+    const [head, leg] = await Promise.all(["head", "leg"].map((n, i) =>
+      loadSculpt(`/models/${n}${suffix}.bin`, (f) => { part[i] = f; onProgress?.(part[0] * 0.75 + part[1] * 0.25); })));
+    return new ProceduralDragon(shared, spine, head, leg, light);
+  }
+
+  readonly root = new Group();
   readonly eye = { value: 1.5 };
   readonly signal = { value: 0 };
+  private blink = { value: 0 };
+  private gaze = { value: new Vector2() };
+  private time = 0;
   private head: Mesh;
   private legs: { mesh: Mesh; s: number; side: number; swing: number }[] = [];
   private whiskers: Mesh[] = [];
 
-  constructor(private shared: Shared, private spine: Spine, head: Sculpt, leg: Sculpt, light: boolean) {
-    this.head = new Mesh(sculptGeometry(head), this.material(SCULPT_VERT, SCULPT_FRAG, { uS: { value: 0 }, uEye: this.eye }));
+  constructor(private shared: Shared, private spine: Spine, head: Sculpt, leg: Sculpt, private light: boolean) {
+    this.head = new Mesh(sculptGeometry(head), this.material(SCULPT_VERT, SCULPT_FRAG, { uS: { value: 0 }, uEye: this.eye, uBlink: this.blink, uGaze: this.gaze }));
     this.add(this.head);
 
     const legGeo = sculptGeometry(leg);
     for (const [s, swing] of [[6.6, 0], [16.2, 0.5]]) for (const side of [1, -1]) {
-      const mesh = new Mesh(legGeo, this.material(SCULPT_VERT, SCULPT_FRAG, { uS: { value: s }, uEye: this.eye }));
+      const mesh = new Mesh(legGeo, this.material(SCULPT_VERT, SCULPT_FRAG, { uS: { value: s }, uEye: this.eye, uBlink: this.blink, uGaze: this.gaze }));
       mesh.matrixAutoUpdate = false;
       this.legs.push({ mesh, s, side, swing });
       this.add(mesh);
@@ -332,12 +368,12 @@ export class Dragon {
 
   private add(m: Mesh) {
     m.frustumCulled = false; // the shaders move everything, so bounds are meaningless
-    this.group.add(m);
+    this.root.add(m);
   }
 
   private material(vertexShader: string, fragmentShader: string, own: Record<string, IUniform> = {}, double = false) {
     return new ShaderMaterial({
-      vertexShader, fragmentShader, defines: { SPINE_N },
+      vertexShader, fragmentShader, defines: { SPINE_N, ...(this.light ? {} : { DISPERSE: 1 }) },
       uniforms: { ...this.shared, ...own }, side: double ? DoubleSide : FrontSide,
     });
   }
@@ -462,7 +498,10 @@ export class Dragon {
     }
   }
 
-  update(time: number) {
+  update(dt: number, life: Life) {
+    const time = (this.time += dt);
+    this.blink.value = life.blink;
+    this.gaze.value.set(life.gaze.x * 0.12, life.gaze.y * 0.09);
     const { headPosition: p, headQuaternion: q } = this.spine;
     // the sculpt's neck leaves at z = -1.2; that point sits on s = 0
     _m.compose(p, q, _one).multiply(_shift);
@@ -471,7 +510,7 @@ export class Dragon {
     for (const { mesh, s, side, swing } of this.legs) {
       this.spine.frame(s, _p, _d, _u);
       _b.crossVectors(_d, _u).multiplyScalar(side);
-      const r = girthAt(s);
+      const r = girthAt(s) * (1 + life.breath * (s < 10 ? 0.07 : 0));
       const stroke = Math.sin(time * 0.55 + swing * 6 + side) * 0.12;
       _p.addScaledVector(_b, r * 0.62).addScaledVector(_u, -r * 0.42);
       _f.copy(_d).negate();
@@ -483,19 +522,10 @@ export class Dragon {
   }
 
   dispose() {
-    this.group.traverse((o) => {
+    this.root.traverse((o) => {
       if (o instanceof Mesh) { o.geometry.dispose(); (o.material as ShaderMaterial).dispose(); }
     });
   }
-}
-
-/** Same profile as girth() in the shader. */
-function girthAt(s: number) {
-  const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  let r = 0.47 + (0.43 - 0.47) * ss(0, 1.6, s);
-  r += (0.68 - r) * ss(1.4, 7.5, s);
-  r += (0.6 - r) * ss(9, 15, s);
-  return r * Math.pow(Math.max(1 - ss(12, 30, s), 0), 0.85) + 0.02;
 }
 
 const _m = new Matrix4(), _r = new Matrix4(), _shift = new Matrix4().makeTranslation(0, 0, 1.2);

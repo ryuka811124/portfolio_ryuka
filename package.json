@@ -11,7 +11,9 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "sculpt": "node tools/sculpt/build.mjs"
+    "sculpt": "node tools/sculpt/build.mjs",
+    "dragon:glb": "node tools/glb/build.mjs",
+    "dragon:check": "node tools/glb/check.mjs"
   },
   "dependencies": {
     "gsap": "^3.15.1",

@@ -1,5 +1,8 @@
 import { CatmullRomCurve3, DataTexture, FloatType, MathUtils, Matrix4, NearestFilter, Quaternion, RGBAFormat, Vector3 } from "three";
-import type { Pose } from "./poses";
+
+export type P3 = [number, number, number];
+/** Ten control points, head first. */
+export interface Pose { points: P3[] }
 
 export const SPINE_N = 224;
 const S0 = -2;
@@ -16,6 +19,10 @@ export class Spine {
   readonly headQuaternion = new Quaternion();
   /** Added to the head direction, radians: x = yaw, y = pitch. */
   readonly look = { x: 0, y: 0 };
+  /** The front of the body drifts towards the visitor's attention, scene units. */
+  readonly lean = { x: 0, y: 0 };
+  /** Scroll push: the body is carried along and swims harder. */
+  surge = 0;
   sway = 1;
 
   private data = new Float32Array(SPINE_N * 3 * 4);
@@ -51,19 +58,23 @@ export class Spine {
   }
 
   update(dt: number) {
-    this.time += dt * this.sway;
+    this.time += dt * this.sway * (1 + 0.9 * Math.abs(this.surge));
     const n = this.pts.length, step = Math.min(dt, 1 / 20);
     for (let i = 0; i < n; i++) {
       const w = MathUtils.lerp(3.4, 1.9, i / (n - 1)); // natural frequency; critically damped
       const p = this.pts[i], v = this.vel[i], g = this.target[i];
+      const near = LEAN[i] ?? 0, pull = i / (n - 1);
+      _o.set(this.lean.x * near, this.lean.y * near - this.surge * (0.25 + 0.75 * pull), -Math.abs(this.surge) * 0.35 * pull).multiplyScalar(this.sway);
       for (const k of ["x", "y", "z"] as const) {
-        const e = Math.exp(-w * step), d = p[k] - g[k], c = v[k] + w * d;
-        p[k] = g[k] + (d + c * step) * e;
+        const e = Math.exp(-w * step), d = p[k] - g[k] - _o[k], c = v[k] + w * d;
+        p[k] = g[k] + _o[k] + (d + c * step) * e;
         v[k] = (v[k] - w * c * step) * e;
       }
-      // breathing: a slow wave that runs from the neck to the tail
-      const amp = this.sway * 0.05 * (0.35 + i * 0.32), ph = this.time * 0.85 - i * 0.95;
-      this.curve.points[i].set(p.x + Math.sin(ph) * amp, p.y + Math.cos(ph * 0.83) * amp, p.z + Math.sin(ph * 0.7 + 1) * amp);
+      // swimming: a slow wave that runs from the neck to the tail
+      const amp = this.sway * 0.05 * (0.35 + i * 0.32) * (1 + 1.4 * Math.abs(this.surge)), ph = this.time * 0.85 - i * 0.95;
+      // floating: the whole body rides a long swell, the tail a little behind the head
+      const swell = this.sway * 0.13 * Math.sin(this.time * 0.46 - i * 0.16);
+      this.curve.points[i].set(p.x + Math.sin(ph) * amp, p.y + Math.cos(ph * 0.83) * amp + swell, p.z + Math.sin(ph * 0.7 + 1) * amp);
     }
 
     // turn the head by moving the first neck joint around it
@@ -126,5 +137,6 @@ export class Spine {
   }
 }
 
-const _a = new Vector3(), _p = new Vector3(), _t = new Vector3(), _n = new Vector3(), _w = new Vector3(), _side = new Vector3(), _dir = new Vector3();
+const LEAN = [0.42, 0.4, 0.3, 0.16, 0.06];
+const _o = new Vector3(), _a = new Vector3(), _p = new Vector3(), _t = new Vector3(), _n = new Vector3(), _w = new Vector3(), _side = new Vector3(), _dir = new Vector3();
 const _up = new Vector3(0, 1, 0), _q = new Quaternion(), _m = new Matrix4();

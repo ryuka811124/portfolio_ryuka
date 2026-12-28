@@ -70,31 +70,3 @@ vec3 pulseLight(float s){
   return ICE * (exp(-d * d) * uPulse.y + uPulse.z);
 }
 vec3 fog(vec3 c, float viewZ){ return c * exp(-max(0., viewZ - uFog) * .16); }`;
-
-/** Body frames, written on the CPU each frame: row 0 position, 1 tailward direction, 2 up. */
-export const SPINE = /* glsl */ `
-uniform highp sampler2D uSpine;
-uniform float uForm;
-const float S0 = -2.; const float SLEN = 34.; const float BODY = 28.;
-struct Frame { vec3 p; vec3 d; vec3 n; vec3 b; };
-Frame frameAt(float s){
-  float x = clamp((s - S0) / SLEN, 0., 1.) * float(SPINE_N - 1);
-  int i = min(int(x), SPINE_N - 2); float f = x - float(i);
-  Frame o;
-  o.p = mix(texelFetch(uSpine, ivec2(i, 0), 0).xyz, texelFetch(uSpine, ivec2(i + 1, 0), 0).xyz, f);
-  o.d = normalize(mix(texelFetch(uSpine, ivec2(i, 1), 0).xyz, texelFetch(uSpine, ivec2(i + 1, 1), 0).xyz, f));
-  o.n = normalize(mix(texelFetch(uSpine, ivec2(i, 2), 0).xyz, texelFetch(uSpine, ivec2(i + 1, 2), 0).xyz, f));
-  o.b = cross(o.d, o.n);
-  return o;
-}
-float girth(float s){
-  float r = mix(.47, .43, smoothstep(0., 1.6, s));
-  r = mix(r, .68, smoothstep(1.4, 7.5, s));
-  r = mix(r, .6, smoothstep(9., 15., s));
-  return r * pow(max(1. - smoothstep(12., BODY + 2., s), 0.), .85) + .02;
-}
-/** 0 = still a scatter of droplets, 1 = in place. The form gathers from the head back. */
-float formed(float s, float rnd){
-  float x = clamp(uForm * 1.75 - clamp(s / BODY, 0., 1.) * .8 - rnd * .4, 0., .55) / .55;
-  return x * x * (3. - 2. * x);
-}`;

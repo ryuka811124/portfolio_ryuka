@@ -39,19 +39,19 @@ export default function Home() {
         <div className="expertise-intro" data-shot="study">
           <h2 id="expertise-title" className="title" data-rise>Four disciplines, one&nbsp;body</h2>
           <ul className="index" data-rise>
-            {disciplines.map((d) => <li key={d.id}><a href={`#${d.id}`}><span>{d.title}</span><small>{d.anatomy}</small></a></li>)}
+            {disciplines.map((d) => <li key={d.id}><a href={`#${d.id}`} data-focus={d.id}><span>{d.title}</span><small>{d.anatomy}</small></a></li>)}
           </ul>
         </div>
         {disciplines.map((d) => {
           const project = findWork(d.project)!;
           return (
-            <article key={d.id} id={d.id} className="discipline" data-shot={d.shot} aria-labelledby={`${d.id}-title`}>
+            <article key={d.id} id={d.id} className="discipline" data-shot={d.shot} data-topic={d.id} aria-labelledby={`${d.id}-title`}>
               <div className="discipline-body">
                 <p className="anatomy" data-rise>{d.anatomy}</p>
                 <h3 id={`${d.id}-title`} className="title" data-rise>{d.title}</h3>
                 <p className="lede" data-rise>{d.text}</p>
                 <ul className="builds" data-rise>{d.builds.map((b) => <li key={b}>{b}</li>)}</ul>
-                <FlowLink className="link" href={`/work/${project.slug}`} data-rise>See it in {project.title}</FlowLink>
+                <FlowLink className="link" data-focus={d.id} href={`/work/${project.slug}`} data-rise>See it in {project.title}</FlowLink>
               </div>
             </article>
           );
@@ -63,7 +63,7 @@ export default function Home() {
         <ol className="plates">
           {work.map((w) => (
             <li key={w.slug} data-rise>
-              <FlowLink href={`/work/${w.slug}`} className="plate" data-solid>
+              <FlowLink href={`/work/${w.slug}`} className="plate" data-solid data-focus={disciplines.find((d) => d.project === w.slug)?.id}>
                 <div className="plate-text">
                   <h3>{w.title}</h3>
                   <p className="plate-kind">{w.kind}</p>

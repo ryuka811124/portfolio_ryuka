@@ -1,8 +1,11 @@
+import type { Topic } from "@/dragon/types";
 import type { ShotName } from "@/gl/poses";
 
 /** The page and the WebGL stage share this small contract, so either works without the other. */
 export interface StageApi {
   setShot(from: ShotName, to?: ShotName, t?: number): void;
+  /** Lets the part of the dragon that stands for a discipline answer. */
+  focus(topic: Topic | null, level?: number): void;
   wake(x?: number, y?: number): void;
   /** Stops drawing while something opaque covers the scene. */
   hold(on: boolean): void;

@@ -32,7 +32,10 @@ async function fetchSculpt(url: string, onBytes?: (fraction: number) => void): P
   let o = 0;
   for (const c of chunks) { buf.set(c, o); o += c.length; }
   onBytes?.(1);
+  return parseSculpt(buf, url);
+}
 
+export function parseSculpt(buf: Uint8Array<ArrayBuffer>, url = "sculpt"): Sculpt {
   const head = new DataView(buf.buffer);
   if (head.getUint32(0, true) !== 0x414b5952) throw new Error(`${url}: not a sculpt file`);
   const n = head.getUint32(4, true), indices = head.getUint32(8, true), scale = head.getFloat32(12, true);

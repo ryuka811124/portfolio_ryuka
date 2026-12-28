@@ -1,6 +1,4 @@
-export type P3 = [number, number, number];
-/** Ten control points, head first. */
-export interface Pose { points: P3[] }
+import type { P3, Pose } from "@/dragon/spine";
 
 export interface Shot {
   pose: Pose;
@@ -68,7 +66,7 @@ export const WIDE: Record<ShotName, Shot> = {
   spine: { ...base, pose: STUDY, camera: [1.2, 5.6, 2.6], target: [4.6, 1.2, -2.6], shift: [0.36, 0], key: 1.1, haze: 0.6, droplets: 0.6 },
   scale: { ...base, pose: STUDY, camera: [3.6, 1.5, 3.4], target: [5.5, 1.35, -3.0], shift: [0.38, 0], key: 1.15, haze: 0.5, droplets: 0.5 },
   eye: { ...base, pose: STUDY, camera: [-1.35, 0.75, 3.9], target: [-0.9, 0.32, 0.95], shift: [0.46, 0], key: 0.95, haze: 0.6, eye: 1.9, look: 0.22, droplets: 0.5 },
-  whisker: { ...base, pose: STUDY, camera: [-6.4, 0.5, 5.4], target: [-0.7, -0.05, 0.3], shift: [0.36, 0], haze: 0.9, look: 0.6, signal: 1, droplets: 0.7 },
+  whisker: { ...base, pose: STUDY, camera: [-3.7, 1.0, 9.2], target: [-0.3, 0.05, 0.6], shift: [0.47, 0], haze: 0.9, look: 0.6, signal: 1, droplets: 0.7 },
   work: { ...base, pose: DISTANT, camera: [0, 0, 15], target: [0, 0, 0], key: 0.34, haze: 0.35, eye: 0.8, droplets: 0.5 },
   ring: { ...base, pose: RING, camera: [-1.6, 0.5, 18.2], target: [0, 0, 0], shift: [0.42, 0.1], key: 1, haze: 0.9, look: 0.35 },
   case: { ...base, pose: CASE, camera: [0, 0, 15], target: [0, 0, 0], key: 0.6, haze: 0.45, look: 0.5, droplets: 0.6 },
@@ -82,7 +80,7 @@ export const TALL: Record<ShotName, Shot> = {
   spine: { ...WIDE.spine, camera: [1.4, 5.4, 3.0], shift: [0, 0.46] },
   scale: { ...WIDE.scale, camera: [2.9, 1.6, 4.6], shift: [0, 0.46] },
   eye: { ...WIDE.eye, camera: [-1.7, 0.85, 5.6], shift: [0.12, 0.46] },
-  whisker: { ...WIDE.whisker, camera: [-8.8, 0.8, 7.6], shift: [0.05, 0.46] },
+  whisker: { ...WIDE.whisker, camera: [-6.0, 1.5, 14.2], shift: [0.2, 0.46] },
   work: WIDE.work,
   ring: { ...WIDE.ring, camera: [-1.6, 0.5, 27], shift: [0, 0.42] },
   case: { ...WIDE.case, camera: [3.2, 0.4, 17], target: [3.2, 0.4, 0], key: 0.5, shift: [0, 0.35] },
