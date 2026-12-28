@@ -6,7 +6,8 @@ html:is([data-gl="off"], [data-motion="still"], :not(.js)) .needs-gl { display: 
 .js:not([data-gl="off"]) .hero-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* ───────── stage and loader ───────── */
-.stage { position: fixed; inset: 0; z-index: -1; background: var(--color-void); }
+/* lvh: a phone's address bar comes and goes without resizing the canvas */
+.stage { position: fixed; inset: 0 0 auto; height: 100vh; height: 100lvh; z-index: -1; background: var(--color-void); }
 .stage canvas { width: 100%; height: 100%; display: block; }
 html:is([data-gl="off"], :not(.js)) .stage { background: var(--color-void) url(/still.jpg) 60% 50% / cover; }
 @supports (background: image-set(url(a) type("image/avif"))) {

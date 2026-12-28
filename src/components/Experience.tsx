@@ -50,13 +50,14 @@ export function Experience({ displayFont }: { displayFont: string }) {
       sent = key;
       bus.stage.focus(topic, level);
     };
+    // the page is static, so its sections are looked up once per page, not on every scroll frame
+    const covering = [...document.querySelectorAll("main [data-covers]")], marks = [...document.querySelectorAll<HTMLElement>("main [data-shot]")];
     const update = () => {
       raf = 0;
       const s = bus.stage;
       if (!s) return;
-      const covers = "opened" in document.documentElement.dataset && [...document.querySelectorAll("main [data-covers]")].some((el) => { const r = el.getBoundingClientRect(); return r.top <= 0 && r.bottom >= innerHeight; });
+      const covers = "opened" in document.documentElement.dataset && covering.some((el) => { const r = el.getBoundingClientRect(); return r.top <= 0 && r.bottom >= innerHeight; });
       s.hold("covered", covers);
-      const marks = [...document.querySelectorAll<HTMLElement>("main [data-shot]")];
       if (!marks.length) return;
       const vh = innerHeight, start = vh * 0.92, end = vh * 0.3;
       let i = 0;

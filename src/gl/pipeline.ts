@@ -1,6 +1,6 @@
 import {
   BufferAttribute, BufferGeometry, Camera, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, Scene, ShaderMaterial,
-  Vector2, Vector3, Vector4, WebGLRenderTarget, type IUniform, type Object3D, type Texture, type WebGLRenderer,
+  Vector2, Vector3, Vector4, RGBAFormat, RGBFormat, RGFormat, UnsignedInt101111Type, WebGLRenderTarget, type IUniform, type Object3D, type Texture, type WebGLRenderer,
 } from "three";
 import { CLEARED, IMPACTS } from "@/opening/config";
 import { NOISE } from "./glsl";
@@ -97,6 +97,9 @@ void main(){
   gl_FragColor = vec4(c, 1.);
 }`;
 
+/** The water has gone flat this many steps after the last touch (it loses 1.2 % a step). */
+const RIPPLE_STEPS = 600;
+
 /** Scene → droplets → bloom → screen, with a small water simulation bending the result. */
 export class Pipeline {
   readonly scene: WebGLRenderTarget;
@@ -105,7 +108,6 @@ export class Pipeline {
   /** Seconds since the first impact of the opening; the screen is dark below 0 and clear from CLEARED. */
   readonly impact = { value: -99 };
   readonly hits = { value: IMPACTS.map((p) => new Vector3(...p)) };
-  bloom = true;
   private mixed: WebGLRenderTarget;
   private levels: WebGLRenderTarget[] = [];
   private ups: WebGLRenderTarget[] = [];
@@ -116,14 +118,18 @@ export class Pipeline {
   private m: Record<"water" | "copy" | "down" | "up" | "final", ShaderMaterial>;
   private drops: Vector4[] = [];
   private aspect = { value: 1 };
+  private rippling = 0;
 
   constructor(private renderer: WebGLRenderer, time: IUniform, samples: number, levels: number) {
-    const rt = (o = {}) => new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, ...o });
-    this.scene = rt({ depthBuffer: true, samples, generateMipmaps: true, minFilter: LinearMipmapLinearFilter }); // small droplets read small copies
-    this.behind = rt({ depthBuffer: true, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+    // 11 + 11 + 10 bit floats: the same range as half floats at half the memory. Nothing here needs alpha.
+    const color = renderer.extensions.has("EXT_color_buffer_float") ? { format: RGBFormat, type: UnsignedInt101111Type } : { type: HalfFloatType };
+    const rt = (o = {}) => new WebGLRenderTarget(1, 1, { ...color, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, ...o });
+    this.scene = rt({ depthBuffer: true, resolveDepthBuffer: false, samples, generateMipmaps: true, minFilter: LinearMipmapLinearFilter }); // small droplets read small copies
+    this.behind = rt({ generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
     this.mixed = rt();
     for (let i = 0; i < levels; i++) { this.levels.push(rt()); this.ups.push(rt()); }
-    this.water = [rt(), rt()];
+    const height = { type: HalfFloatType, format: renderer.extensions.has("EXT_color_buffer_float") ? RGFormat : RGBAFormat };
+    this.water = [rt(height), rt(height)];
     this.water.forEach((w) => { w.setSize(256, 144); });
     const mat = (fragmentShader: string, uniforms: Record<string, IUniform>) =>
       new ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: NoBlending });
@@ -145,6 +151,7 @@ export class Pipeline {
 
   /** Touches the water at uv (0..1, origin bottom left). */
   touch(x: number, y: number, strength: number, radius = 0.03) {
+    this.rippling = RIPPLE_STEPS;
     if (this.drops.length < 6) this.drops.push(new Vector4(x, y, strength, radius));
   }
 
@@ -166,7 +173,8 @@ export class Pipeline {
 
   stepWater(steps: number) {
     const u = this.m.water.uniforms;
-    for (let i = 0; i < steps; i++) {
+    for (let i = 0; i < steps && this.rippling > 0; i++) {
+      this.rippling--;
       const d = this.drops.shift();
       if (d) u.uDrop.value.copy(d); else u.uDrop.value.set(0, 0, 0, 1);
       u.uPrev.value = this.water[0].texture;

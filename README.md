@@ -32,6 +32,8 @@ npm run typecheck
 | How the dragon looks, moves and answers; using your own Blender model | [docs/DRAGON.md](docs/DRAGON.md) |
 | The dragon's head and legs | `tools/sculpt/`, then `npm run sculpt` |
 
+Add `?gl=off` to the address to see the version for devices without 3D, or `?gl=on` to keep the 3D scene on a slow machine. How performance is handled: [docs/DESIGN.md, section 11](docs/DESIGN.md#11-performance).
+
 Set `NEXT_PUBLIC_SITE_URL` to the site's address when you deploy, so shared links show the preview image.
 
 The design, storyboard and interaction notes are in [docs/DESIGN.md](docs/DESIGN.md).

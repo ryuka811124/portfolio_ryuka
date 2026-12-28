@@ -36,8 +36,18 @@ export interface StageOptions {
   still: boolean;
   /** Build the droplets of the full opening. */
   droplets: boolean;
+  /** Simpler geometry and shaders for small devices. */
+  light: boolean;
   onProgress?: (part: Asset, fraction: number) => void;
+  /** Even the lowest resolution does not run. The page then shows the still image. */
+  onTooSlow?: () => void;
 }
+
+/** Most pixels drawn, whatever the screen: 2560 × 1440 on large machines. Memory and fill cost grow with this number. */
+const BUDGET = { full: 3.7e6, light: 1.3e6 };
+/** Frames closer together than this are skipped: 120 Hz screens draw every second one, 60 to 90 Hz every one. */
+const MIN_INTERVAL = 9.5;
+const FLOOR = 0.5;
 
 const damp = (a: number, b: number, k: number, dt: number) => MathUtils.lerp(b, a, Math.exp(-k * dt));
 const ease = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t * t * t * (t * (6 * t - 15) + 10));
@@ -74,11 +84,17 @@ export class Stage {
   private waterDebt = 0;
   private scale = 1;
   private samples: number[] = [];
-  private paused = false;
+  private sampled = 0;
+  private good = 0;
+  private retries = 2;
+  private strikes = 0;
+  private paused = true;
   private holds = new Set<string>();
   private lastScroll = 0;
-  /** In calm mode a frame is drawn only when something has changed. */
-  private dirty = true;
+  private changed = true;
+  private width = 1;
+  private height = 1;
+  private ratio = 0;
 
   constructor(private o: StageOptions) {
     const renderer = (this.renderer = new WebGLRenderer({ canvas: o.canvas, antialias: false, alpha: false, powerPreference: "high-performance", stencil: false }));
@@ -87,8 +103,8 @@ export class Stage {
     renderer.autoClear = false;
     renderer.setClearColor(new Color(0), 1);
 
-    const coarse = matchMedia("(pointer: coarse)").matches || innerWidth < 768;
-    this.light = coarse || (navigator.hardwareConcurrency ?? 8) <= 4;
+    this.light = o.light;
+    this.measure();
 
     this.spine = new Spine(this.shots().hero.pose);
     this.shared = {
@@ -105,7 +121,7 @@ export class Stage {
       this.openingDrops = new OpeningDrops(this.shared, this.pipeline.scene.texture, impact, hits, this.light ? DROPS.light : DROPS.full, !this.light);
       this.over.add(this.openingDrops.mesh);
     }
-    this.wordmark = new Wordmark(this.shared, o.fontFamily);
+    this.wordmark = new Wordmark(this.shared, o.fontFamily, this.light);
     this.scene.add(this.wordmark.mesh);
     const d = this.openingDrops;
     this.cues = {
@@ -115,10 +131,11 @@ export class Stage {
 
     const back = new Mesh(new BufferGeometry(), new ShaderMaterial({
       vertexShader: "varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 1., 1.); }",
-      fragmentShader: BACKDROP, uniforms: { ...this.shared, uHaze: this.haze, uAspect: this.aspect }, depthTest: false, depthWrite: false,
+      fragmentShader: BACKDROP, uniforms: { ...this.shared, uHaze: this.haze, uAspect: this.aspect }, depthWrite: false,
     }));
     back.geometry.setAttribute("position", new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-    back.frustumCulled = false; back.renderOrder = -10;
+    back.frustumCulled = false;
+    back.renderOrder = 10; // after the dragon, on the far plane: only pixels nothing else covers are shaded
     this.scene.add(back);
 
     const { pose: _pose, ...rest } = this.shots().hero;
@@ -140,7 +157,20 @@ export class Stage {
   }
 
   private shots() {
-    return innerWidth / innerHeight < 0.95 ? TALL : WIDE;
+    return this.width / this.height < 0.95 ? TALL : WIDE;
+  }
+
+  /** In calm mode a frame is drawn only when something has changed, and the loop sleeps in between. */
+  private set dirty(v: boolean) {
+    this.changed = v;
+    if (v) this.tick();
+  }
+
+  /** The canvas keeps the height of the screen without browser bars, so phones do not resize it while scrolling. */
+  private measure() {
+    const c = this.o.canvas;
+    this.width = c.clientWidth || innerWidth;
+    this.height = c.clientHeight || Math.max(innerHeight, 1);
   }
 
   /** Between two shots; t runs 0..1. */
@@ -164,6 +194,7 @@ export class Stage {
     this.openingDrops?.dispose();
     this.openingDrops = null;
     this.samples = [];
+    this.sampled = 0;
     this.dirty = true;
     if (this.o.still) this.settle();
   }
@@ -185,7 +216,7 @@ export class Stage {
   wake(x?: number, y?: number) {
     if (this.o.still) return;
     this.pulse = 0;
-    if (x !== undefined && y !== undefined) this.pipeline.touch(x / innerWidth, 1 - y / innerHeight, 0.9, 0.035);
+    if (x !== undefined && y !== undefined) this.pipeline.touch(x / this.width, 1 - y / this.height, 0.9, 0.035);
   }
 
   /** Disturbs the water over the screen. x and y run 0..1 from the bottom left. */
@@ -208,17 +239,22 @@ export class Stage {
 
   /** Pointer or finger, in pixels. */
   move(x: number, y: number) {
-    const p = this.pointer, nx = (x / innerWidth) * 2 - 1, ny = -((y / innerHeight) * 2 - 1);
+    const p = this.pointer, nx = (x / this.width) * 2 - 1, ny = -((y / this.height) * 2 - 1);
     const speed = Math.hypot(nx - p.tx, ny - p.ty);
-    if (p.seen && !this.o.still) this.pipeline.touch(x / innerWidth, 1 - y / innerHeight, Math.min(0.16, speed * 1.1), 0.018);
+    if (p.seen && !this.o.still) this.pipeline.touch(x / this.width, 1 - y / this.height, Math.min(0.16, speed * 1.1), 0.018);
     p.tx = nx; p.ty = ny; p.seen = true; p.idle = 0;
   }
 
   resize() {
+    const before = this.width / this.height, wide = this.width;
+    this.measure();
+    const w = this.width, h = this.height;
+    const fit = Math.sqrt((this.light ? BUDGET.light : BUDGET.full) / (w * h));
+    const ratio = Math.min(devicePixelRatio, this.light ? 1.5 : 1.75, fit) * this.scale;
+    if (w === wide && w / h === before && ratio === this.ratio) return; // a phone's address bar came or went
+    this.ratio = ratio;
     this.dirty = true;
-    const w = innerWidth, h = Math.max(innerHeight, 1);
-    const cap = this.light ? 1.5 : 1.75;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, cap) * this.scale);
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.pipeline.setSize(this.o.canvas.width, this.o.canvas.height);
     this.shared.uPx.value.set(1 / this.o.canvas.width, 1 / this.o.canvas.height);
@@ -235,36 +271,57 @@ export class Stage {
   }
 
   start() {
-    cancelAnimationFrame(this.raf);
+    if (this.holds.size) return;
     this.paused = false;
-    this.last = performance.now();
-    const loop = (t: number) => {
-      if (this.paused) return;
-      this.raf = requestAnimationFrame(loop);
-      const dt = Math.min((t - this.last) / 1000, 0.1);
-      this.last = t;
-      if (this.o.still && !this.dirty) return;
-      this.dirty = false;
-      this.tune(dt); // before drawing: a resize clears the canvas
-      this.frame(dt);
-    };
-    this.raf = requestAnimationFrame(loop);
+    this.last = 0;
+    this.tick();
   }
 
   stop() {
     this.paused = true;
     cancelAnimationFrame(this.raf);
+    this.raf = 0;
   }
 
-  /** Trades resolution for speed until frames fit. */
-  private tune(dt: number) {
-    this.samples.push(dt);
+  private tick() {
+    if (!this.paused && !this.raf) this.raf = requestAnimationFrame(this.loop);
+  }
+
+  private loop = (t: number) => {
+    this.raf = 0;
+    if (this.o.still && !this.changed) { this.last = 0; return; } // sleeps until something is dirty
+    this.tick();
+    const ms = this.last ? t - this.last : 0;
+    if (ms && ms < MIN_INTERVAL) return;
+    this.last = t;
+    this.changed = false;
+    if (ms) this.tune(ms); // before drawing: a resize clears the canvas
+    if (!this.paused) this.frame(ms ? Math.min(ms / 1000, 0.1) : 1 / 60); // the first one after a sleep still moves
+  };
+
+  /** Trades resolution for speed until frames fit, tries again when things calm down, and gives up when nothing helps. */
+  private tune(ms: number) {
+    this.samples.push(ms);
+    this.sampled += ms;
     // the opening is short, so it is judged sooner, but only for clear trouble
-    const need = this.opened ? 45 : 16, limit = this.opened ? 24 : 34;
-    if (this.samples.length < need) return;
-    const ms = this.samples.sort((a, b) => a - b)[need >> 1] * 1000;
+    const need = this.opened ? 45 : 16, limit = this.opened ? 24 : 34, count = this.samples.length;
+    if (count < need && !(this.opened && count >= 8 && this.sampled > 1500)) return;
+    const mid = this.samples.sort((a, b) => a - b)[count >> 1];
     this.samples = [];
-    if (ms > limit && this.scale > 0.5) { this.scale = Math.max(0.5, this.scale * (ms > 45 ? 0.65 : 0.82)); this.resize(); }
+    this.sampled = 0;
+    if (mid > limit) {
+      this.good = 0;
+      if (this.scale > FLOOR) { this.scale = Math.max(FLOOR, this.scale * (mid > 45 ? 0.65 : 0.82)); this.resize(); }
+      else if (this.opened && mid > 90 && ++this.strikes >= 2) this.o.onTooSlow?.();
+      return;
+    }
+    this.strikes = 0;
+    if (mid < 19 && this.scale < 1 && this.retries > 0 && ++this.good >= 8) { // about six smooth seconds
+      this.good = 0;
+      this.retries--;
+      this.scale = Math.min(1, this.scale / 0.82);
+      this.resize();
+    }
   }
 
   private applyShot(dt: number) {
@@ -299,7 +356,7 @@ export class Stage {
     p.x = damp(p.x, p.tx, 2.6, dt); p.y = damp(p.y, p.ty, 2.6, dt);
     const life = this.life, spine = this.spine;
     // a jump to another part of the page is not a push
-    const scroll = dt > 0 && Math.abs(moved) < innerHeight ? moved / innerHeight / dt : 0;
+    const scroll = dt > 0 && Math.abs(moved) < this.height ? moved / this.height / dt : 0;
     life.update(dt, { x: p.tx, y: p.ty, idle: p.idle, scroll }, still);
     spine.look.x = life.look.x * 0.42 * n.look;
     spine.look.y = -life.look.y * 0.26 * n.look;

@@ -196,10 +196,23 @@ A section chooses its camera with one attribute, `data-shot="eye"`. The page and
 
 ## 11. Performance
 
-- No textures or environment maps. The studio lighting is a formula, and the head and legs are small binaries (about 0.9 MB before compression, 0.3 MB in the light version).
-- Phones and machines with four or fewer cores get lighter geometry, fewer droplets and lower resolution.
-- The stage measures its own frame time and lowers resolution when frames run long.
-- Drawing stops while the phone menu is open or text fully covers the scene (`hold()` in `lib/bus.ts`, `data-covers` in the page), and in hidden tabs.
+**Three versions of the experience**, chosen in `src/lib/device.ts` before any 3D code is downloaded:
+
+| Version | Who gets it | What it is |
+| --- | --- | --- |
+| Full | Computers with more than four cores | Everything |
+| Light | Phones, small windows, four or fewer cores | Lighter geometry, half-size lettering, fewer droplets, 2× smoothing, at most 1.3 million pixels |
+| Image | No usable WebGL 2, data saver, or 3D too slow | The still image and the full page. No 3D code or models are downloaded |
+
+If the scene stays below about 11 frames a second at the lowest resolution, or the graphics context is lost, the page switches to the image version by itself. Too slow is remembered for the visit. `?gl=off` shows the image version; `?gl=on` keeps the 3D scene however slow it is.
+
+**Rules the code follows**
+
+- Resolution has a budget (`BUDGET` in `gl/stage.ts`), whatever the screen. It drops when frames run long and is tried again after a few smooth seconds.
+- Color buffers use 11/11/10-bit floats, half the memory of half floats. Nothing in the pipeline needs alpha.
+- About 30 draw calls a frame. The backdrop is drawn after the dragon, so hidden pixels are never shaded.
+- Nothing runs when nothing moves: smooth scrolling and calm mode sleep, the water simulation stops once flat, and drawing stops under the phone menu, under text that covers the scene and in hidden tabs. 120 Hz screens draw every second frame.
+- The canvas uses the screen height without browser bars (`lvh`), so a phone does not rebuild its buffers while scrolling.
+- Models are downloaded gzipped, side by side with the 3D code. `npm run sculpt` writes both the `.bin` and the `.bin.gz`.
 - The still image is served as AVIF or WebP, with a smaller one for phones.
-- The 3D code loads separately from the page, and pages are static HTML.
 - **Not yet measured:** frame rate on real graphics hardware. Development used software rendering only.

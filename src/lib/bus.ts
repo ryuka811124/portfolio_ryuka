@@ -23,8 +23,23 @@ export function wantsStill() {
   return saved ? saved === "still" : matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+/** Follows the system setting while the page is open, unless the visitor has chosen here. */
+export function followSystemMotion() {
+  const query = matchMedia("(prefers-reduced-motion: reduce)");
+  const change = () => {
+    const now = wantsStill() ? "still" : "moving";
+    if (document.documentElement.dataset.motion !== now) applyStill(now === "still");
+  };
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+}
+
 export function saveStill(still: boolean) {
   try { localStorage.setItem(KEY, still ? "still" : "moving"); } catch { /* storage blocked */ }
+  applyStill(still);
+}
+
+function applyStill(still: boolean) {
   document.documentElement.dataset.motion = still ? "still" : "moving";
   bus.stage?.setStill(still);
   dispatchEvent(new CustomEvent("ryuka:motion"));

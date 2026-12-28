@@ -1,10 +1,11 @@
 /**
  * Finds the ink of the counter on screen, so droplets can condense exactly where the digits stood.
+ * `height` is the height of the drawing canvas, which on phones is taller than the visible page.
  * Returns `count` points as x, y pairs in clip space (-1..1).
  */
-export function sampleInk(cells: Iterable<HTMLElement>, count: number): Float32Array {
+export function sampleInk(cells: Iterable<HTMLElement>, count: number, height: number): Float32Array {
   const out = new Float32Array(count * 2);
-  const w = innerWidth, h = innerHeight;
+  const w = innerWidth, h = height;
   const canvas = Object.assign(document.createElement("canvas"), { width: w, height: h });
   const c = canvas.getContext("2d", { willReadFrequently: true });
   if (!c) return out;

@@ -6,7 +6,7 @@ import { NOISE, SHADE, STUDIO } from "@/gl/glsl";
 import { girthAt } from "./girth";
 import { GLASS, SPINE } from "./glsl";
 import type { Life } from "./life";
-import { loadSculpt, type Sculpt } from "./sculpt";
+import { loadSculpt, sculptUrls, type Sculpt } from "./sculpt";
 import { SPINE_N, type Spine } from "./spine";
 import type { DragonActor, DragonOptions, Shared } from "./types";
 
@@ -332,9 +332,9 @@ void main(){
 /** The dragon this site ships with: sculpted head and legs, everything else grown along the spine on the GPU. */
 export class ProceduralDragon implements DragonActor {
   static async load({ shared, spine, light, onProgress }: DragonOptions) {
-    const part = [0, 0], suffix = light ? "-light" : "";
-    const [head, leg] = await Promise.all(["head", "leg"].map((n, i) =>
-      loadSculpt(`/models/${n}${suffix}.bin`, (f) => { part[i] = f; onProgress?.(part[0] * 0.75 + part[1] * 0.25); })));
+    const part = [0, 0];
+    const [head, leg] = await Promise.all(sculptUrls(light).map((url, i) =>
+      loadSculpt(url, (f) => { part[i] = f; onProgress?.(part[0] * 0.75 + part[1] * 0.25); })));
     return new ProceduralDragon(shared, spine, head, leg, light);
   }
 

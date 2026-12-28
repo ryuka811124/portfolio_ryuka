@@ -1,15 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { bus, saveStill, wantsStill } from "@/lib/bus";
+import { bus, followSystemMotion, saveStill, wantsStill } from "@/lib/bus";
 import { styles } from "./ui/Action";
 
 /** Stops or restarts all ambient motion. The choice is remembered. */
 export function MotionToggle() {
   const [still, setStill] = useState(false);
-  useEffect(() => { setStill(wantsStill()); }, []);
+  useEffect(() => {
+    const sync = () => setStill(wantsStill());
+    sync();
+    addEventListener("ryuka:motion", sync);
+    const unfollow = followSystemMotion();
+    return () => { unfollow(); removeEventListener("ryuka:motion", sync); };
+  }, []);
   return (
-    <button type="button" className={styles.text} aria-pressed={still} onClick={() => { saveStill(!still); setStill(!still); }}>
+    <button type="button" className={styles.text} aria-pressed={still} onClick={() => { saveStill(!still); }}>
       Pause motion<span className="switch" aria-hidden="true" />
     </button>
   );

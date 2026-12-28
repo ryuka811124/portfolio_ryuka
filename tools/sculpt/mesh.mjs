@@ -1,5 +1,6 @@
 /** Surface nets meshing, occlusion baking, simplification and the binary writer. */
 import { writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { MeshoptSimplifier } from "meshoptimizer";
 
 /** Grid size for a bounding box at cell size h. */
@@ -123,5 +124,6 @@ export function write(path, m) {
   buf.set(m.extra, o); o += n * 4;
   for (const v of m.idx) { if (wide) buf.writeUInt32LE(v, o); else buf.writeUInt16LE(v, o); o += wide ? 4 : 2; }
   writeFileSync(path, buf);
+  writeFileSync(`${path}.gz`, gzipSync(buf, { level: 9 })); // what browsers download
   return `${path}: ${n} vertices, ${m.idx.length / 3} triangles, ${(buf.length / 1024).toFixed(0)} KB`;
 }

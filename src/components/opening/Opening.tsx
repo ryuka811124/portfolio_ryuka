@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import gsap from "gsap";
 import type { Stage } from "@/gl/stage";
+import { preloadModels } from "@/dragon/source";
 import { bus, wantsStill } from "@/lib/bus";
+import { deviceTier, mayGiveUp, rememberTooSlow } from "@/lib/device";
 import { CEILING, END_AFTER, FONT_PATIENCE, HURRY_AFTER, STALL } from "@/opening/config";
 import { sampleInk } from "@/opening/ink";
 import { LoadProgress } from "@/opening/progress";
@@ -31,6 +33,8 @@ export function Opening({ canvas, stage, displayFont }: {
     try { seen = sessionStorage.getItem(SEEN) === "1"; } catch { /* storage blocked */ }
     // The full opening belongs to a first arrival at the top of the home page.
     const droplets = !still && !seen && location.pathname === "/" && !location.hash && scrollY < innerHeight / 2;
+
+    const tier = deviceTier(), light = tier !== "full";
 
     let cancelled = false, settled = false, playing = false;
     let timeline: gsap.core.Timeline | null = null;
@@ -61,7 +65,7 @@ export function Opening({ canvas, stage, displayFont }: {
         timeline = calmTimeline(el, opened, finished);
         return;
       }
-      s.setInk((count) => sampleInk(el.querySelectorAll<HTMLElement>("[data-digit], [data-percent]"), count));
+      s.setInk((count) => sampleInk(el.querySelectorAll<HTMLElement>("[data-digit], [data-percent]"), count, view.clientHeight));
       s.start();
       timeline = openingTimeline({ screen: el, cues: s.cues, water: s, droplets, onReveal: opened, onAwake: () => s.wake(), onDone: finished });
       HURRY.forEach((n) => addEventListener(n, hurry, { passive: true }));
@@ -89,15 +93,25 @@ export function Opening({ canvas, stage, displayFont }: {
     };
     gsap.ticker.add(watch);
 
-    const lost = (e: Event) => {
-      e.preventDefault();
-      stage.current?.stop();
+    /** The scene has to go although the page is already open, or opening. */
+    const dropStage = () => {
+      const s = stage.current;
+      stage.current = null;
       withoutStage();
       if (playing) timeline?.progress(1);
+      s?.dispose();
+    };
+    const lost = (e: Event) => { e.preventDefault(); dropStage(); };
+    const tooSlow = () => {
+      if (!mayGiveUp()) return;
+      rememberTooSlow();
+      dropStage();
     };
     view.addEventListener("webglcontextlost", lost);
 
-    (async () => {
+    if (tier === "image") withoutStage(); // nothing of the 3D scene is downloaded
+    else (async () => {
+      preloadModels(light);
       const fonts = Promise.race([
         document.fonts.load(`400 80px ${displayFont}`, "RYUKA0123456789%").catch(() => undefined),
         new Promise((r) => setTimeout(r, FONT_PATIENCE * 1000)),
@@ -106,7 +120,7 @@ export function Opening({ canvas, stage, displayFont }: {
       progress.set("engine", 1);
       await fonts;
       if (cancelled || settled) return;
-      const s = new Stage({ canvas: view, fontFamily: displayFont, still, droplets, onProgress: (part, f) => progress.set(part, f) });
+      const s = new Stage({ canvas: view, fontFamily: displayFont, still, droplets, light, onProgress: (part, f) => progress.set(part, f), onTooSlow: tooSlow });
       try {
         await s.load();
       } catch (e) { s.dispose(); throw e; }

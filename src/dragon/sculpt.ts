@@ -6,6 +6,12 @@ export interface Sculpt {
   index: Uint16Array | Uint32Array;
 }
 
+/** The compressed copy where the browser can unpack it: hosts do not compress .bin files themselves. */
+const packed = () => (typeof DecompressionStream === "undefined" ? "" : ".gz");
+
+/** The files the built-in dragon needs, so the page can ask for them before the 3D code has arrived. */
+export const sculptUrls = (light: boolean) => ["head", "leg"].map((n) => `/models/${n}${light ? "-light" : ""}.bin${packed()}`);
+
 /** Fetches a sculpt, trying once more if the connection drops. */
 export async function loadSculpt(url: string, onBytes?: (fraction: number) => void): Promise<Sculpt> {
   try { return await fetchSculpt(url, onBytes); } catch {
@@ -28,9 +34,11 @@ async function fetchSculpt(url: string, onBytes?: (fraction: number) => void): P
     got += value.length;
     if (total) onBytes?.(Math.min(1, got / total));
   }
-  const buf = new Uint8Array(got);
+  let buf = new Uint8Array(got);
   let o = 0;
   for (const c of chunks) { buf.set(c, o); o += c.length; }
+  // some hosts unpack .gz on the way, so look at the bytes, not the name
+  if (buf[0] === 0x1f && buf[1] === 0x8b) buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
   onBytes?.(1);
   return parseSculpt(buf, url);
 }

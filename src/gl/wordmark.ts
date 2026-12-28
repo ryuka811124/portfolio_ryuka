@@ -1,31 +1,36 @@
-import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, NoColorSpace, PlaneGeometry, ShaderMaterial, type IUniform } from "three";
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, PlaneGeometry, RGFormat, ShaderMaterial, type IUniform } from "three";
 import { NOISE, SHADE, STUDIO } from "./glsl";
 
 const W = 3072, H = 768;
 
-/** RYUKA as struck silver: red holds the letter shape, green a softened copy that becomes the bevel. */
-function drawLetters(family: string) {
-  const layer = () => Object.assign(document.createElement("canvas"), { width: W, height: H });
-  const crisp = layer(), out = layer();
-  const c = crisp.getContext("2d")!, o = out.getContext("2d", { willReadFrequently: true })!;
+/**
+ * RYUKA as struck silver: red holds the letter shape, green a softened copy that becomes the bevel.
+ * Two bytes per texel, bottom row first, as WebGL expects.
+ */
+function drawLetters(family: string, w: number, h: number) {
+  const layer = () => Object.assign(document.createElement("canvas"), { width: w, height: h });
+  const crisp = layer(), blurred = layer();
+  const c = crisp.getContext("2d", { willReadFrequently: true })!, o = blurred.getContext("2d", { willReadFrequently: true })!;
   const letters = [..."RYUKA"];
   c.fillStyle = "#fff";
   c.textBaseline = "alphabetic";
-  c.font = `400 ${H * 0.94}px ${family}`;
-  const track = H * 0.035;
-  const kern = [0, -0.05, 0.01, 0, -0.05].map((k) => k * H);
+  c.font = `400 ${h * 0.94}px ${family}`;
+  const track = h * 0.035;
+  const kern = [0, -0.05, 0.01, 0, -0.05].map((k) => k * h);
   const widths = letters.map((l) => c.measureText(l).width);
   const total = widths.reduce((a, b) => a + b, 0) + track * 4 + kern.reduce((a, b) => a + b, 0);
-  const fit = Math.min(1, (W - 60) / total);
-  c.setTransform(fit, 0, 0, fit, (W - total * fit) / 2, H * 0.5 + H * 0.325 * fit);
+  const fit = Math.min(1, (w - 60 * (w / W)) / total);
+  c.setTransform(fit, 0, 0, fit, (w - total * fit) / 2, h * 0.5 + h * 0.325 * fit);
   let x = 0;
   letters.forEach((l, i) => { x += kern[i]; c.fillText(l, x, 0); x += widths[i] + track; });
 
-  o.fillStyle = "#000"; o.fillRect(0, 0, W, H);
-  o.filter = "blur(9px)"; o.drawImage(crisp, 0, 0); o.filter = "none";
-  const soft = o.getImageData(0, 0, W, H), hard = c.getImageData(0, 0, W, H);
-  for (let i = 0; i < soft.data.length; i += 4) { soft.data[i + 1] = soft.data[i]; soft.data[i] = hard.data[i + 3]; soft.data[i + 2] = 0; soft.data[i + 3] = 255; }
-  o.putImageData(soft, 0, 0);
+  // only the shadow of the letters lands on this layer: a blur that works in Safari, which has no ctx.filter
+  o.shadowColor = "#fff"; o.shadowBlur = 18 * (h / H); o.shadowOffsetX = w * 2;
+  o.drawImage(crisp, -w * 2, 0);
+  const soft = o.getImageData(0, 0, w, h).data, hard = c.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h * 2);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0, k = (h - 1 - y) * w * 4 + 3; x < w; x++, k += 4) { out[i++] = hard[k]; out[i++] = soft[k]; }
+  crisp.width = blurred.width = 0; // Safari keeps canvas memory until the size is cleared
   return out;
 }
 
@@ -63,11 +68,12 @@ export class Wordmark {
   readonly rise = { value: 0 };
   readonly show = { value: 1 };
   static readonly RATIO = W / H;
-  private tex: CanvasTexture;
+  private tex: DataTexture;
 
-  constructor(shared: Record<string, IUniform>, family: string) {
-    const tex = this.tex = new CanvasTexture(drawLetters(family));
-    tex.colorSpace = NoColorSpace;
+  constructor(shared: Record<string, IUniform>, family: string, light: boolean) {
+    const w = light ? W / 2 : W, h = light ? H / 2 : H; // a phone shows the word about 600 pixels wide
+    const tex = this.tex = new DataTexture(drawLetters(family, w, h), w, h, RGFormat);
+    tex.generateMipmaps = true; tex.needsUpdate = true;
     tex.minFilter = LinearMipmapLinearFilter; tex.magFilter = LinearFilter; tex.anisotropy = 8;
     this.mesh = new Mesh(new PlaneGeometry(Wordmark.RATIO, 1), new ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, transparent: true,

@@ -17,7 +17,7 @@ function sheet(t: number, bow: number) {
 export function TransitionProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter(), pathname = usePathname();
   const svg = useRef<SVGSVGElement>(null), path = useRef<SVGPathElement>(null), edge = useRef<SVGPathElement>(null);
-  const covered = useRef(false), busy = useRef(false), lenis = useRef<Lenis | null>(null), first = useRef(true);
+  const covered = useRef(false), busy = useRef(false), rescue = useRef<ReturnType<typeof setTimeout>>(undefined), lenis = useRef<Lenis | null>(null), first = useRef(true);
 
   const run = useCallback((from: number, to: number, ms: number) => new Promise<void>((done) => {
     const t0 = performance.now();
@@ -41,7 +41,8 @@ export function TransitionProvider({ children }: { children: React.ReactNode }) 
     covered.current = true;
     router.push(href);
     // never leave the page covered if navigation fails
-    setTimeout(() => { if (covered.current) { covered.current = false; busy.current = false; void run(1, 2, 620); } }, 5000);
+    clearTimeout(rescue.current); // the one from an earlier page must not open this one
+    rescue.current = setTimeout(() => { if (covered.current) { covered.current = false; busy.current = false; void run(1, 2, 620); } }, 5000);
   }, [router, run]);
 
   useEffect(() => {
@@ -58,18 +59,14 @@ export function TransitionProvider({ children }: { children: React.ReactNode }) 
 
   // Smooth wheel scrolling, only when motion is welcome. Touch keeps the browser's own feel.
   useEffect(() => {
-    let raf = 0;
     const sync = () => {
-      cancelAnimationFrame(raf);
       lenis.current?.destroy(); lenis.current = null;
       if (wantsStill()) return;
-      const l = (lenis.current = new Lenis({ lerp: 0.11, anchors: true }));
-      const loop = (t: number) => { l.raf(t); raf = requestAnimationFrame(loop); };
-      raf = requestAnimationFrame(loop);
+      lenis.current = new Lenis({ lerp: 0.11, anchors: true, autoRaf: true }); // its loop sleeps while nothing scrolls
     };
     sync();
     addEventListener("ryuka:motion", sync);
-    return () => { removeEventListener("ryuka:motion", sync); cancelAnimationFrame(raf); lenis.current?.destroy(); };
+    return () => { removeEventListener("ryuka:motion", sync); lenis.current?.destroy(); };
   }, []);
 
   return (
