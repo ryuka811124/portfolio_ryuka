@@ -75,6 +75,7 @@ export class Stage {
   private scale = 1;
   private samples: number[] = [];
   private paused = false;
+  private holds = new Set<string>();
   private lastScroll = 0;
   /** In calm mode a frame is drawn only when something has changed. */
   private dirty = true;
@@ -192,9 +193,11 @@ export class Stage {
     this.pipeline.touch(x, y, strength, radius);
   }
 
-  hold(on: boolean) {
-    if (on) this.stop();
-    else if (this.paused) { this.dirty = true; this.start(); }
+  hold(reason: string, on: boolean) {
+    const before = this.holds.size;
+    if (on) this.holds.add(reason); else this.holds.delete(reason);
+    if (!before && on) this.stop();
+    else if (before && !this.holds.size) { this.dirty = true; this.start(); }
   }
 
   /** The part of the dragon that belongs to a discipline answers; null lets it rest. */

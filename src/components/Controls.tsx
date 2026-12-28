@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { bus, saveStill, wantsStill } from "@/lib/bus";
+import { styles } from "./ui/Action";
 
 /** Stops or restarts all ambient motion. The choice is remembered. */
 export function MotionToggle() {
   const [still, setStill] = useState(false);
   useEffect(() => { setStill(wantsStill()); }, []);
   return (
-    <button type="button" className="text-button" aria-pressed={still} onClick={() => { saveStill(!still); setStill(!still); }}>
+    <button type="button" className={styles.text} aria-pressed={still} onClick={() => { saveStill(!still); setStill(!still); }}>
       Pause motion<span className="switch" aria-hidden="true" />
     </button>
   );
@@ -16,7 +17,7 @@ export function MotionToggle() {
 
 export function WakeButton() {
   return (
-    <button type="button" className="text-button needs-gl" onClick={() => bus.stage?.wake(innerWidth / 2, innerHeight / 2)}>
+    <button type="button" className={`${styles.text} needs-gl`} onClick={() => bus.stage?.wake(innerWidth / 2, innerHeight / 2)}>
       Wake the dragon
     </button>
   );
@@ -29,7 +30,7 @@ export function CopyEmail({ email }: { email: string }) {
     setTimeout(() => setState("idle"), 2600);
   };
   return (
-    <button type="button" className="text-button" onClick={copy}>
+    <button type="button" className={styles.text} onClick={copy}>
       <span aria-live="polite">{state === "copied" ? "Address copied" : state === "failed" ? "Couldn’t copy. Select the address instead." : "Copy address"}</span>
     </button>
   );

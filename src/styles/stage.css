@@ -1,0 +1,45 @@
+/* States driven by the 3D stage and the opening. Plain CSS, because they react to attributes on <html>. */
+
+html:is([data-gl="off"], [data-motion="still"], :not(.js)) .needs-gl { display: none; }
+
+/* the letters are drawn in silver by the stage; this one stays for readers and as a fallback */
+.js:not([data-gl="off"]) .hero-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ───────── stage and loader ───────── */
+.stage { position: fixed; inset: 0; z-index: -1; background: var(--color-void); }
+.stage canvas { width: 100%; height: 100%; display: block; }
+html:is([data-gl="off"], :not(.js)) .stage { background: var(--color-void) url(/still.jpg) 60% 50% / cover; }
+@supports (background: image-set(url(a) type("image/avif"))) {
+  html:is([data-gl="off"], :not(.js)) .stage { background-image: image-set(url(/still.avif) type("image/avif"), url(/still.webp) type("image/webp")); }
+  @media (width < 48rem) { html:is([data-gl="off"], :not(.js)) .stage { background-image: image-set(url(/still-small.avif) type("image/avif"), url(/still-small.webp) type("image/webp")); } }
+}
+html[data-gl="off"] .stage canvas { display: none; }
+
+.loader { position: fixed; inset: 0; z-index: 50; display: none; place-items: center; overflow: hidden; pointer-events: none; --level: 0; }
+.js .loader { display: grid; }
+.loader > * { grid-area: 1 / 1; }
+.loader-veil { position: absolute; inset: 0; background: #000; }
+.loader-light { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: min(150vmin, 130vw); aspect-ratio: 1.7; border-radius: 50%; background: radial-gradient(closest-side, rgb(117 201 255 / .17), rgb(117 201 255 / .05) 45%, transparent); opacity: calc(.12 + var(--level) * .88); }
+.loader-dust { position: absolute; inset: 0; }
+.loader-dust i { position: absolute; aspect-ratio: 1; border-radius: 50%; background: var(--color-ice); opacity: 0; animation: dust 9s linear infinite; }
+.loader-count { position: relative; display: flex; align-items: baseline; font: 400 clamp(5.5rem, 21vmin, 13rem)/1.1 var(--font-display); }
+.loader-count span { display: block; width: .8em; text-align: center; color: transparent; background: linear-gradient(8deg, #5d6e79, #eaf4fa calc(var(--level) * 70%), #7f929e calc(20% + var(--level) * 110%)); background-clip: text; -webkit-background-clip: text; }
+.loader-count span:first-child { width: .5em; }
+.loader-count span[hidden] { display: none; }
+.loader-count [data-percent] { width: auto; margin-left: .25em; font-size: .3em; }
+@keyframes dust { 0% { transform: translateY(1.6rem); opacity: 0; } 30% { opacity: .55; } 70% { opacity: .3; } 100% { transform: translate(.6rem, -2.4rem); opacity: 0; } }
+html[data-motion="still"] .loader-dust { display: none; }
+/* the page waits behind the opening, still readable by assistive technology */
+[data-page] { transition: opacity .9s var(--ease-flow); }
+.js:not([data-opened]) [data-page] { opacity: 0; }
+
+/* ───────── page transition ───────── */
+.sheet { position: fixed; inset: 0; z-index: 40; width: 100%; height: 100%; visibility: hidden; }
+.sheet.is-on { visibility: visible; }
+.sheet-body { fill: #070a0e; }
+.sheet-edge { fill: none; stroke: var(--color-ice); stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: .7; }
+
+/* ───────── text entrance ───────── */
+.js [data-rise] { opacity: 0; transform: translateY(2.2rem); transition: opacity 1.1s var(--ease-flow), transform 1.3s var(--ease-flow); transition-delay: var(--rise-delay, 0s); }
+.js [data-rise].is-in { opacity: 1; transform: none; }
+html[data-motion="still"] [data-rise] { opacity: 1; transform: none; transition: none; }

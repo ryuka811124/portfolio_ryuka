@@ -1,0 +1,23 @@
+@layer base {
+  html {
+    background: var(--color-void); color-scheme: dark; scroll-padding-top: 5rem;
+    /* no visible scroll bar; the wheel, keys, touch and the menu all still scroll */
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar { display: none; }
+  body { font: 400 1.0625rem/1.65 var(--font-sans); color: var(--color-silver); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+  h1, h2, h3 { font-weight: 400; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  button { cursor: pointer; }
+  main { position: relative; outline: none; }
+  :focus-visible { outline: 2px solid var(--color-ice); outline-offset: 5px; border-radius: 2px; }
+  ::selection { background: var(--color-ice); color: var(--color-void); }
+}
+
+/* Lenis */
+html.lenis, html.lenis body { height: auto; }
+.lenis.lenis-smooth { scroll-behavior: auto !important; }
+.lenis.lenis-smooth [data-lenis-prevent] { overscroll-behavior: contain; }
+
+@media (forced-colors: active) { [data-button] { border: 1px solid; } }
+@media print { .stage, .loader, .sheet, header[data-page] { display: none !important; } }

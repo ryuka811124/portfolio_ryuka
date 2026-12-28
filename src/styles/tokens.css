@@ -1,0 +1,39 @@
+/* The design system. Every token is also a Tailwind utility: text-ice, p-gutter, font-display, text-title, ease-flow … */
+@theme {
+  --color-void: #05070a;
+  --color-ink: #0a0e12;
+  --color-charcoal: #141a20;
+  --color-steel: #8f9ea9;
+  --color-silver: #c6d1d9;
+  --color-white: #eef4f7;
+  --color-ice: #a5dbf5;
+  --color-ice-deep: #4a9fcb;
+  --color-line: rgb(190 218 234 / .17);
+
+  --text-statement: clamp(2.5rem, 1.2rem + 5.2vw, 6.25rem);
+  --text-statement--line-height: 1.03;
+  --text-statement--letter-spacing: -.012em;
+  --text-title: clamp(2.1rem, 1.3rem + 3vw, 4.25rem);
+  --text-title--line-height: 1.06;
+  --text-title--letter-spacing: -.008em;
+  --text-heading: clamp(1.7rem, 1.2rem + 1.7vw, 2.75rem);
+  --text-heading--line-height: 1.12;
+  --text-lede: clamp(1.0625rem, .98rem + .45vw, 1.375rem);
+  --text-lede--line-height: 1.55;
+  --text-small: .875rem;
+
+  --spacing-gutter: clamp(1.25rem, 4.4vw, 5rem);
+  --spacing-gap: clamp(1.5rem, 3vw, 3rem);
+  --spacing-chapter: clamp(7rem, 20vh, 14rem);
+
+  --ease-flow: cubic-bezier(.2, .7, .1, 1);
+
+  /* md (48rem) splits phone from desktop layouts; lg and xl open the wider grids */
+  --breakpoint-lg: 56rem;
+  --breakpoint-xl: 60rem;
+}
+/* the font files are named by next/font in app/layout.tsx */
+@theme inline {
+  --font-display: var(--font-marcellus), "Times New Roman", serif;
+  --font-sans: var(--font-zalando), system-ui, sans-serif;
+}

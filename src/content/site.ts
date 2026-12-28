@@ -4,8 +4,8 @@ export const site = {
   name: "RYUKA",
   tagline: "Where Technology Takes Form.",
   description: "RYUKA designs and builds systems, applications, AI automation and bots.",
-  /** Used for canonical and social links. Set NEXT_PUBLIC_SITE_URL once the site has a domain. */
-  url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
+  /** Used for canonical and social links. Set NEXT_PUBLIC_SITE_URL once the site has a domain; Vercel supplies its own address. */
+  url: process.env.NEXT_PUBLIC_SITE_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "http://localhost:3000"),
   email: "ryuka811124@gmail.com",
   github: "https://github.com/ryuka811124",
 };
@@ -16,6 +16,26 @@ export const nav = [
   { href: "/#work", label: "Work" },
   { href: "/#contact", label: "Contact" },
 ];
+
+export const hero = {
+  lines: ["Where Technology", "Takes Form."],
+  text: "Systems, applications, automation and bots, designed and built as one body.",
+  action: "See the work",
+};
+
+export const philosophy = {
+  title: "Fluid enough to fit the problem. Strong enough to hold.",
+  text: "RYUKA is the practice of one engineer. I take a system from its data model to the last detail of its interface, and I borrow from two things that never lose themselves in motion: water and the dragon.",
+};
+
+export const expertise = { title: "Four disciplines, one\u00a0body" };
+
+export const contact = {
+  title: "Bring the problem. We’ll find its form.",
+  text: "Write a few lines about what you need, who will use it and when. A rough idea is enough to start.",
+  action: "Write an email",
+  subject: "A project for RYUKA",
+};
 
 export const principles = [
   { element: "Water", title: "Fit the problem", text: "I start from how people already work and let that decide the shape of the software. Tools are chosen last." },

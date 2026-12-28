@@ -54,6 +54,8 @@ export function Experience({ displayFont }: { displayFont: string }) {
       raf = 0;
       const s = bus.stage;
       if (!s) return;
+      const covers = "opened" in document.documentElement.dataset && [...document.querySelectorAll("main [data-covers]")].some((el) => { const r = el.getBoundingClientRect(); return r.top <= 0 && r.bottom >= innerHeight; });
+      s.hold("covered", covers);
       const marks = [...document.querySelectorAll<HTMLElement>("main [data-shot]")];
       if (!marks.length) return;
       const vh = innerHeight, start = vh * 0.92, end = vh * 0.3;
@@ -88,6 +90,7 @@ export function Experience({ displayFont }: { displayFont: string }) {
       END.forEach((n) => removeEventListener(n, release));
       document.documentElement.removeEventListener("pointerleave", release);
       bus.stage?.focus(null);
+      bus.stage?.hold("covered", false);
       removeEventListener("scroll", request); removeEventListener("resize", request); removeEventListener("ryuka:stage", request);
     };
   }, [pathname]);

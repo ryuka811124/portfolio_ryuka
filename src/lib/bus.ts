@@ -7,8 +7,8 @@ export interface StageApi {
   /** Lets the part of the dragon that stands for a discipline answer. */
   focus(topic: Topic | null, level?: number): void;
   wake(x?: number, y?: number): void;
-  /** Stops drawing while something opaque covers the scene. */
-  hold(on: boolean): void;
+  /** Stops drawing while something covers the scene. It resumes when every reason is gone. */
+  hold(reason: "menu" | "covered", on: boolean): void;
   setStill(still: boolean): void;
 }
 

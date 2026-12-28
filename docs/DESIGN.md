@@ -23,18 +23,18 @@ Principles:
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--void` | `#05070A` | Page ground |
-| `--ink` | `#0A0E12` | Figure ground |
-| `--charcoal` | `#141A20` | Raised surfaces |
-| `--steel` | `#8F9EA9` | Secondary text, hairlines in figures |
-| `--silver` | `#C6D1D9` | Body text |
-| `--white` | `#EEF4F7` | Headings |
-| `--ice` | `#A5DBF5` | Accent text, focus ring |
-| `--ice-deep` | `#4A9FCB` | Underlines, filled areas in figures |
-| `--line` | ice at 17 % | Dividers and plate edges |
+| `--color-void` | `#05070A` | Page ground |
+| `--color-ink` | `#0A0E12` | Figure ground |
+| `--color-charcoal` | `#141A20` | Raised surfaces |
+| `--color-steel` | `#8F9EA9` | Secondary text, hairlines in figures |
+| `--color-silver` | `#C6D1D9` | Body text |
+| `--color-white` | `#EEF4F7` | Headings |
+| `--color-ice` | `#A5DBF5` | Accent text, focus ring |
+| `--color-ice-deep` | `#4A9FCB` | Underlines, filled areas in figures |
+| `--color-line` | ice at 17 % | Dividers and plate edges |
 
 Ice blue marks the thing to follow: a link, the data in a figure, a signal on a whisker. It is never a background.
-On `--void`, all four text colors exceed WCAG AA (4.5:1). Text over the dragon always has a dark gradient behind it.
+On `--color-void`, all four text colors exceed WCAG AA (4.5:1). Text over the dragon always has a dark gradient behind it.
 
 ## 3. Typography
 
@@ -50,13 +50,21 @@ Marcellus has flared strokes, as if cut in stone, and gives the name its weight.
 
 ## 4. Design system
 
-- **Space:** `--gutter` (page margin), `--gap` (between related blocks), `--chapter` (between sections).
+- **Space:** `gutter` (page margin), `gap` (between related blocks), `chapter` (between sections).
 - **Shape:** a drop on its side, with three round corners and one near-square. Used for the button and the project plates only.
-- **Motion curve:** `--flow`, `cubic-bezier(.2, .7, .1, 1)`: quick to leave, long to settle.
+- **Motion curve:** `ease-flow`, `cubic-bezier(.2, .7, .1, 1)`: quick to leave, long to settle.
 - **Controls:** button (silver, fills with ice from its point), link (ice underline), text button, switch. All are at least 44 px tall.
 - **Figures:** silver lines are structure; ice is what the drawing follows.
 
-Tokens and components are in `src/app/globals.css`.
+The tokens are a Tailwind CSS 4 theme in `src/styles/tokens.css`, so each one is also a class: `text-ice`, `px-gutter`, `font-display`, `ease-flow`. Components are styled with those classes.
+
+| File in `src/styles` | Holds |
+| --- | --- |
+| `tokens.css` | Colors, type, space, breakpoints |
+| `base.css` | Page defaults, focus ring, hidden scroll bar |
+| `utilities.css` | The drop shape, plates, dark gradients behind text |
+| `stage.css` | Loading and opening states, still image |
+| `figure.css` | Project drawings |
 
 ## 5. Sitemap
 
@@ -154,9 +162,12 @@ app/layout
 │       └─ Pipeline      water simulation, bloom, final grade
 ├─ TransitionProvider    page transition, smooth scroll
 │   ├─ Header            navigation, phone menu (native dialog)
-│   ├─ page              sections with data-shot="…"
-│   └─ footer            motion switch
+│   ├─ page              components/sections, each with data-shot="…"
+│   │   └─ components/ui Text, Action, ProjectCard, Tilt
+│   ├─ work/[slug]       components/case
+│   └─ Footer            motion switch
 content/site.ts, work.ts all copy and project facts
+lib/seo.ts               titles, share cards, structured data
 tools/sculpt             offline sculpting: distance fields → mesh → binary
 ```
 
@@ -172,7 +183,8 @@ A section chooses its camera with one attribute, `data-shot="eye"`. The page and
 | Click or tap empty space | Ripple, and a pulse of light along the body |
 | “Wake the dragon” | The same pulse, for keyboard users |
 | Scroll | The camera moves between shots, and fast scrolling carries the body along. Normal scrolling is never blocked |
-| Hover a plate | Edge turns to ice, the line in the figure starts to flow |
+| Hover a project card | It leans toward the pointer, a soft light follows, the edge turns to ice and the line in the figure starts to flow. Keyboard focus gives the same light |
+| Scroll position | The scroll bar is hidden. The header underlines the current section instead; wheel, touch, keys and links all still scroll |
 | “Pause motion” | Stops all ambient movement. The choice is remembered |
 
 ## 10. Accessibility
@@ -187,5 +199,7 @@ A section chooses its camera with one attribute, `data-shot="eye"`. The page and
 - No textures or environment maps. The studio lighting is a formula, and the head and legs are small binaries (about 0.9 MB before compression, 0.3 MB in the light version).
 - Phones and machines with four or fewer cores get lighter geometry, fewer droplets and lower resolution.
 - The stage measures its own frame time and lowers resolution when frames run long.
+- Drawing stops while the phone menu is open or text fully covers the scene (`hold()` in `lib/bus.ts`, `data-covers` in the page), and in hidden tabs.
+- The still image is served as AVIF or WebP, with a smaller one for phones.
 - The 3D code loads separately from the page, and pages are static HTML.
 - **Not yet measured:** frame rate on real graphics hardware. Development used software rendering only.

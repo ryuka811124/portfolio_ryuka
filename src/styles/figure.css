@@ -1,0 +1,22 @@
+/* Line drawings of the case studies, and the motion switch */
+.figure { width: 100%; height: auto; align-self: center; }
+.figure text { fill: var(--color-silver); font: 400 15px var(--font-sans); text-anchor: middle; }
+.figure .f-start { text-anchor: start; }
+.figure .f-end { text-anchor: end; }
+.f-thin { fill: none; stroke: var(--color-steel); stroke-width: 1; opacity: .6; }
+.f-solid { fill: var(--color-ink); stroke: var(--color-silver); stroke-width: 1; }
+.f-dot { fill: var(--color-ice); }
+.f-flow { fill: none; stroke: var(--color-ice); stroke-width: 2; }
+.f-cell { fill: var(--color-steel); }
+.f-flag { fill: var(--color-ice); }
+.f-fill { fill: var(--color-ice-deep); }
+.f-band { fill: var(--color-ice-deep); opacity: .28; }
+[data-card]:is(:hover, :focus-visible) .f-flow { stroke-dasharray: 140 8; animation: flow 2.4s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -296; } }
+html[data-motion="still"] .f-flow { animation: none !important; }
+
+@media (width < 48rem) { .figure text { font-size: 27px; } }
+
+.switch { position: relative; width: 2.1rem; height: 1.15rem; border: 1px solid var(--color-steel); border-radius: 1rem; }
+.switch::after { content: ""; position: absolute; top: 50%; left: .2rem; width: .65rem; height: .65rem; margin-top: -.325rem; border-radius: 50%; background: var(--color-steel); transition: transform .4s var(--ease-flow), background .3s; }
+[aria-pressed="true"] .switch::after { transform: translateX(.92rem); background: var(--color-ice); }
