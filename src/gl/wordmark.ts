@@ -63,14 +63,19 @@ export class Wordmark {
   readonly rise = { value: 0 };
   readonly show = { value: 1 };
   static readonly RATIO = W / H;
+  private tex: CanvasTexture;
 
   constructor(shared: Record<string, IUniform>, family: string) {
-    const tex = new CanvasTexture(drawLetters(family));
+    const tex = this.tex = new CanvasTexture(drawLetters(family));
     tex.colorSpace = NoColorSpace;
     tex.minFilter = LinearMipmapLinearFilter; tex.magFilter = LinearFilter; tex.anisotropy = 8;
     this.mesh = new Mesh(new PlaneGeometry(Wordmark.RATIO, 1), new ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, transparent: true,
       uniforms: { ...shared, uLetters: { value: tex }, uRise: this.rise, uShow: this.show },
     }));
+  }
+
+  dispose() {
+    this.tex.dispose();
   }
 }

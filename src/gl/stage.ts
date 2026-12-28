@@ -4,7 +4,11 @@ import {
 } from "three";
 import { Dragon, type Shared } from "./dragon";
 import { Droplets } from "./droplets";
+import { DROPS } from "@/opening/config";
+import type { Asset } from "@/opening/progress";
+import type { Cues } from "@/opening/timelines";
 import { NOISE, STUDIO } from "./glsl";
+import { OpeningDrops } from "./openingDrops";
 import { Pipeline } from "./pipeline";
 import { TALL, WIDE, type Shot, type ShotName } from "./poses";
 import { loadSculpt } from "./sculpt";
@@ -32,7 +36,9 @@ export interface StageOptions {
   fontFamily: string;
   /** Calm mode: no undulation, no drift. */
   still: boolean;
-  onProgress?: (fraction: number) => void;
+  /** Build the droplets of the full opening. */
+  droplets: boolean;
+  onProgress?: (part: Asset, fraction: number) => void;
 }
 
 const damp = (a: number, b: number, k: number, dt: number) => MathUtils.lerp(b, a, Math.exp(-k * dt));
@@ -48,6 +54,9 @@ export class Stage {
   private spine: Spine;
   private dragon!: Dragon;
   private droplets: Droplets;
+  private openingDrops: OpeningDrops | null = null;
+  /** What the opening timelines animate. */
+  readonly cues: Cues;
   private wordmark: Wordmark;
   private haze = { value: 1 };
   private aspect = { value: 1 };
@@ -59,7 +68,7 @@ export class Stage {
   private mix = 0;
   private now: Omit<Shot, "pose">;
   private pointer = { x: 0, y: 0, tx: 0, ty: 0, seen: false };
-  private opening = -1;
+  private opened = false;
   private pulse = -1;
   private raf = 0;
   private last = 0;
@@ -89,8 +98,18 @@ export class Stage {
     this.pipeline = new Pipeline(renderer, this.shared.uTime, this.light ? 2 : 4, this.light ? 4 : 5);
     this.droplets = new Droplets(this.shared, this.pipeline.scene.texture, this.light ? 60 : 130);
     this.over.add(this.droplets.mesh);
+    const { impact, hits } = this.pipeline;
+    if (o.droplets) {
+      this.openingDrops = new OpeningDrops(this.shared, this.pipeline.scene.texture, impact, hits, this.light ? DROPS.light : DROPS.full, !this.light);
+      this.over.add(this.openingDrops.mesh);
+    }
     this.wordmark = new Wordmark(this.shared, o.fontFamily);
     this.scene.add(this.wordmark.mesh);
+    const d = this.openingDrops;
+    this.cues = {
+      emerge: d?.emerge ?? { value: 0 }, scatter: d?.scatter ?? { value: 0 }, fade: d?.fade ?? { value: 0 },
+      impact, form: this.shared.uForm, rise: this.wordmark.rise, ambient: this.droplets.uniforms.uShow,
+    };
 
     const back = new Mesh(new BufferGeometry(), new ShaderMaterial({
       vertexShader: "varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 1., 1.); }",
@@ -108,16 +127,16 @@ export class Stage {
   /** Loads the sculpts, builds the dragon and compiles every shader before the first visible frame. */
   async load() {
     const suffix = this.light ? "-light" : "";
-    const part = [0, 0], report = () => this.o.onProgress?.((part[0] * 0.75 + part[1] * 0.25) * 0.8);
+    const part = [0, 0], report = () => this.o.onProgress?.("models", part[0] * 0.75 + part[1] * 0.25);
     const [head, leg] = await Promise.all(["head", "leg"].map((n, i) =>
       loadSculpt(`/models/${n}${suffix}.bin`, (f) => { part[i] = f; report(); })));
     this.dragon = new Dragon(this.shared, this.spine, head, leg, this.light);
     this.scene.add(this.dragon.group);
     this.resize();
-    await this.renderer.compileAsync(this.scene, this.camera);
-    this.o.onProgress?.(0.92);
-    this.frame(0);
-    this.o.onProgress?.(1);
+    await Promise.all([this.renderer.compileAsync(this.scene, this.camera), this.renderer.compileAsync(this.over, this.camera)]);
+    this.o.onProgress?.("shaders", 0.6);
+    this.frame(0); // uploads everything, so the first visible frame is not the slow one
+    this.o.onProgress?.("shaders", 1);
   }
 
   private shots() {
@@ -130,16 +149,23 @@ export class Stage {
     this.from = from; this.to = to; this.mix = t;
   }
 
-  /** Breaks the opening drop: the wave clears the screen and the scales gather into the dragon. */
-  open(instant = false) {
-    if (instant || this.o.still) {
-      this.opening = 99;
-      this.shared.uForm.value = 1; this.pipeline.reveal.value = 1; this.wordmark.rise.value = 1; this.droplets.uniforms.uBurst.value = 1;
-      this.settle();
-    } else {
-      this.opening = 0;
-      this.pipeline.touch(0.5, 0.5, 0.55, 0.06);
-    }
+  /** Tells the opening droplets where to condense. The points are only computed if there are droplets. */
+  setInk(sample: (count: number) => Float32Array) {
+    if (this.openingDrops) this.openingDrops.setInk(sample(this.openingDrops.count));
+  }
+
+  /** Everything in place, whether the opening played, was cut short or never ran. Frees what only it needed. */
+  finishOpening() {
+    if (this.opened) return;
+    this.opened = true;
+    const c = this.cues;
+    c.form.value = c.rise.value = c.ambient.value = 1;
+    c.impact.value = 99;
+    this.openingDrops?.dispose();
+    this.openingDrops = null;
+    this.samples = [];
+    this.dirty = true;
+    if (this.o.still) this.settle();
   }
 
   /** Jumps straight to the current shot. */
@@ -153,7 +179,6 @@ export class Stage {
     this.o.still = still;
     this.dirty = true;
     this.pulse = -1;
-    if (still && this.opening >= 0 && this.opening < 6) this.open(true);
   }
 
   /** Sends a pulse of light from the eye to the tail. */
@@ -161,6 +186,16 @@ export class Stage {
     if (this.o.still) return;
     this.pulse = 0;
     if (x !== undefined && y !== undefined) this.pipeline.touch(x / innerWidth, 1 - y / innerHeight, 0.9, 0.035);
+  }
+
+  /** Disturbs the water over the screen. x and y run 0..1 from the bottom left. */
+  ripple(x: number, y: number, strength: number, radius: number) {
+    this.pipeline.touch(x, y, strength, radius);
+  }
+
+  hold(on: boolean) {
+    if (on) this.stop();
+    else if (this.paused) { this.dirty = true; this.start(); }
   }
 
   move(x: number, y: number) {
@@ -200,8 +235,8 @@ export class Stage {
       this.last = t;
       if (this.o.still && !this.dirty) return;
       this.dirty = false;
+      this.tune(dt); // before drawing: a resize clears the canvas
       this.frame(dt);
-      this.tune(dt);
     };
     this.raf = requestAnimationFrame(loop);
   }
@@ -213,12 +248,13 @@ export class Stage {
 
   /** Trades resolution for speed until frames fit. */
   private tune(dt: number) {
-    if (this.opening < 4) return;
     this.samples.push(dt);
-    if (this.samples.length < 45) return;
-    const ms = this.samples.sort((a, b) => a - b)[22] * 1000;
+    // the opening is short, so it is judged sooner, but only for clear trouble
+    const need = this.opened ? 45 : 16, limit = this.opened ? 24 : 34;
+    if (this.samples.length < need) return;
+    const ms = this.samples.sort((a, b) => a - b)[need >> 1] * 1000;
     this.samples = [];
-    if (ms > 24 && this.scale > 0.5) { this.scale = Math.max(0.5, this.scale * (ms > 45 ? 0.65 : 0.82)); this.resize(); }
+    if (ms > limit && this.scale > 0.5) { this.scale = Math.max(0.5, this.scale * (ms > 45 ? 0.65 : 0.82)); this.resize(); }
   }
 
   private applyShot(dt: number) {
@@ -239,14 +275,6 @@ export class Stage {
     const still = this.o.still, t = (this.shared.uTime.value += still ? 0 : dt), n = this.now, p = this.pointer;
     this.applyShot(dt);
 
-    if (this.opening >= 0 && this.opening < 6) {
-      const s = (this.opening += dt);
-      this.pipeline.reveal.value = ease(MathUtils.clamp(s / 2.1, 0, 1));
-      this.droplets.uniforms.uBurst.value = 1 - Math.pow(1 - MathUtils.clamp(s / 2.4, 0, 1), 4);
-      this.shared.uForm.value = MathUtils.clamp((s - 0.35) / 3.6, 0, 1);
-      this.wordmark.rise.value = ease(MathUtils.clamp((s - 1.5) / 2.4, 0, 1));
-      if (s > 3.5 && this.pulse < 0 && s < 3.5 + dt * 1.5) this.pulse = 0;
-    }
     const pulse = this.shared.uPulse.value as Vector3;
     if (this.pulse >= 0) {
       this.pulse += dt;
@@ -297,7 +325,14 @@ export class Stage {
 
   dispose() {
     this.stop();
-    this.dragon?.dispose();
+    this.openingDrops?.dispose();
+    for (const s of [this.scene, this.over]) s.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      o.geometry.dispose();
+      (o.material as ShaderMaterial).dispose();
+    });
+    this.wordmark.dispose();
+    this.spine.texture.dispose();
     this.pipeline.dispose();
     this.renderer.dispose();
   }

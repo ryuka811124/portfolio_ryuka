@@ -4,7 +4,8 @@ import type { ShotName } from "@/gl/poses";
 export interface StageApi {
   setShot(from: ShotName, to?: ShotName, t?: number): void;
   wake(x?: number, y?: number): void;
-  open(instant?: boolean): void;
+  /** Stops drawing while something opaque covers the scene. */
+  hold(on: boolean): void;
   setStill(still: boolean): void;
 }
 

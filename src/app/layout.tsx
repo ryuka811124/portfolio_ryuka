@@ -19,8 +19,8 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: "#05070a", colorScheme: "dark" };
 
-/** Runs before paint, so the loading screen and calm mode never flash. */
-const boot = `(function(d){d.classList.add("js");var s;try{s=localStorage.getItem("ryuka-motion")}catch(e){}d.dataset.motion=s||(matchMedia("(prefers-reduced-motion: reduce)").matches?"still":"moving")})(document.documentElement)`;
+/** Runs before paint, so the loading screen and calm mode never flash. If the scripts never arrive, the plain page shows. */
+const boot = `(function(d){d.classList.add("js");var s;try{s=localStorage.getItem("ryuka-motion")}catch(e){}d.dataset.motion=s||(matchMedia("(prefers-reduced-motion: reduce)").matches?"still":"moving");setTimeout(function(){"live"in d.dataset||d.classList.remove("js")},15000)})(document.documentElement)`;
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

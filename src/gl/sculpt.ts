@@ -6,7 +6,15 @@ export interface Sculpt {
   index: Uint16Array | Uint32Array;
 }
 
+/** Fetches a sculpt, trying once more if the connection drops. */
 export async function loadSculpt(url: string, onBytes?: (fraction: number) => void): Promise<Sculpt> {
+  try { return await fetchSculpt(url, onBytes); } catch {
+    await new Promise((r) => setTimeout(r, 400));
+    return fetchSculpt(url, onBytes);
+  }
+}
+
+async function fetchSculpt(url: string, onBytes?: (fraction: number) => void): Promise<Sculpt> {
   const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`${url}: ${res.status}`);
   const total = Number(res.headers.get("content-length")) || 0;

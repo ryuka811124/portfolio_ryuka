@@ -8,7 +8,7 @@ One idea runs through the site: **a dragon forms out of water, and the visitor t
 
 | Theme | What it means | Where it shows |
 | --- | --- | --- |
-| Water | Fluidity, adaptability | Loading drop, opening wave, floating droplets, ripples under the pointer, page transition, caustic light on the scales |
+| Water | Fluidity, adaptability | Number that turns to droplets, opening rings, floating droplets, ripples under the pointer, page transition, caustic light on the scales |
 | Dragon | Strength, identity | Wordmark scene, every chapter's camera position, contact ring |
 | Technology | Engineering, precision | Procedural geometry, line drawings that explain each project, plain factual writing |
 
@@ -17,7 +17,7 @@ Principles:
 - **Photographed, not rendered as a game.** Long lens, low key, one overhead panel for silver and one narrow ice-blue strip for the edge. No glow without a reason.
 - **An eastern dragon.** A long body that behaves like a current. It is an original sculpt, not a stock model.
 - **Editorial calm.** One statement per screen, large type, wide margins, few boxes.
-- **The mark is the idea.** A drop of water whose highlight is the slit of a dragon's eye. The loader fills it, then opens it.
+- **The mark is the idea.** A drop of water whose highlight is the slit of a dragon's eye. The opening is made of the same water.
 
 ## 2. Color
 
@@ -112,27 +112,46 @@ Phone: the camera has its own set of shots. The dragon takes the upper half, the
 
 | Time | Screen | Implementation |
 | --- | --- | --- |
-| 0 – 2.6 s | A drop hangs in the dark and fills. The number climbs from 0 to 100 with real loading progress, and never backwards | `Experience.tsx` |
-| At 100 | The drop's highlight narrows into a slit pupil, swells and breaks | `.loader[data-phase]` |
-| + 0 – 2.1 s | A ring of water clears the screen, bending what it uncovers. Droplets fly out to their places | `pipeline.ts`, `droplets.ts` |
-| + 0.4 – 4 s | Thousands of scales gather out of the water, from head to tail | `formed()` in `glsl.ts` |
-| + 1.5 – 3.9 s | The silver letters surface, left to right | `wordmark.ts` |
-| + 3.5 s | A pulse of light runs from head to tail. The dragon is awake | `Stage.wake` |
+| Loading | Black screen. A silver number climbs from `00%` to `100%` with real progress: fonts, 3D code, model bytes, shader compilation. A faint light behind it grows with the number; dust drifts. No minimum time | `opening/LoadingScreen.tsx`, `progress.ts` |
+| 0 – 0.9 s | The digits turn liquid, and droplets condense exactly where their ink stood | `ink.ts`, `timelines.ts` |
+| 0.8 – 3 s | Droplets float apart in depth and thin out. The screen is black, but every droplet refracts the hero scene behind it, upside down | `gl/openingDrops.ts` |
+| 0.8 – 4 s | Unseen except inside the droplets, the scales gather and the letters surface | `formed()` in `glsl.ts`, `wordmark.ts` |
+| 3 – 3.5 s | The last five droplets fall towards the visitor and break on the lens | `IMPACTS` in `config.ts` |
+| 3 – 4.9 s | Rings of water spread from the five impacts, flow together and uncover the hero | `RINGS` in `pipeline.ts` |
+| 3.7 s | Header, tagline and buttons arrive | `ryuka:opened` |
+| 5 s | A pulse of light runs from head to tail. The dragon is awake | `Stage.wake` |
 | Scroll | Hero → flank → study → spine → scales → eye → whiskers → distance → ring | `poses.ts` |
 | Page change | Dark water rises over the page, then drains upward | `Transition.tsx` |
 
-A second visit in the same tab shortens the loader to under a second.
+The full opening plays on a first arrival at the top of the home page. A repeat visit in the same tab, or a link straight to a case study, goes from the number directly to the rings. All timings are in `src/opening/config.ts` and `timelines.ts`.
+
+| Situation | What happens |
+| --- | --- |
+| Visitor scrolls, clicks or presses a key | The opening runs four times faster |
+| Reduced motion, or motion paused | No droplets or rings: a 0.6 s cross-fade |
+| Phone, or four or fewer cores | 170 droplets instead of 420, one refraction ray instead of three, lighter models |
+| Frames run slow | Resolution drops after 16 frames. After 8 s the opening hurries, after 10 s it ends |
+| A model download fails | One retry, then the still image |
+| No progress for 12 s, or 45 s in total | The still image, and the page opens |
+| No WebGL, or the context is lost | The still image, and the page opens |
+| Scripts never arrive | After 15 s the plain page shows |
+
+When the opening ends, its droplets, timelines and listeners are removed and the loading screen leaves the page. Drawing stops in hidden tabs, under the phone menu and, in calm mode, whenever nothing changes.
 
 ## 8. Components
 
 ```
 app/layout
-├─ Experience            loader, canvas, scroll-to-camera link
+├─ Experience            canvas, pointer, scroll-to-camera link
+│   ├─ opening/Opening   loading → water → hero, and all cleanup
+│   │   ├─ LoadingScreen number, light, dust
+│   │   └─ src/opening   config, progress, ink sampling, GSAP timelines
 │   └─ gl/Stage          clock, camera, quality control
 │       ├─ Spine         body line: springs, arc length, frames
 │       ├─ Dragon        head, legs, scales, fins, mane, whiskers
 │       ├─ Wordmark      struck-silver letters
-│       ├─ Droplets      refracting water
+│       ├─ OpeningDrops  instanced water spheres of the opening
+│       ├─ Droplets      refracting water in the scene
 │       └─ Pipeline      water simulation, bloom, final grade
 ├─ TransitionProvider    page transition, smooth scroll
 │   ├─ Header            navigation, phone menu (native dialog)

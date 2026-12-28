@@ -4,7 +4,7 @@
 
 ![The RYUKA dragon coiled through the letters RYUKA](public/og.jpg)
 
-Built with Next.js 16, React 19, TypeScript, Three.js (WebGL 2 with custom shaders) and Lenis.
+Built with Next.js 16, React 19, TypeScript, Three.js (WebGL 2 with custom shaders), GSAP and Lenis.
 
 ## Run it
 
@@ -24,6 +24,7 @@ npm run typecheck
 | Name, email, links, philosophy, expertise | `src/content/site.ts` |
 | Case studies | `src/content/work.ts` |
 | Colors, type, layout | `src/app/globals.css` |
+| The opening: timings, droplets, impact points | `src/opening/config.ts`, `src/opening/timelines.ts` |
 | Camera positions and the dragon's poses | `src/gl/poses.ts` |
 | The dragon's head and legs | `tools/sculpt/`, then `npm run sculpt` |
 

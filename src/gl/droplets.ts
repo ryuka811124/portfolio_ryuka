@@ -9,18 +9,16 @@ const VERT = /* glsl */ `
 attribute vec4 aHome; // xyz, radius
 attribute float aRnd;
 varying vec2 vQ; varying vec2 vCentre; varying float vR, vRnd, vFade;
-uniform float uTime, uAmount, uBurst, uDrift; uniform vec3 uPointer; uniform vec2 uAspect;
+uniform float uTime, uAmount, uShow, uDrift; uniform vec3 uPointer; uniform vec2 uAspect;
 ${NOISE}
 void main(){
   vec3 p = aHome.xyz; float r = aHome.w;
   p.y += uTime * (.035 + .09 * aRnd) + uDrift * (.3 + aRnd);
   p.y = mod(p.y + 6., 12.) - 6.;
   p.x += sin(uTime * .21 + aRnd * 40.) * .35; p.z += cos(uTime * .17 + aRnd * 23.) * .3;
-  // the opening drop breaks here and the pieces fly out to their places
-  p = mix(vec3(0., 0., 6.) + normalize(p + 1e-3) * .2, p, uBurst);
   vec3 away = p - uPointer; float d = length(away.xy);
   p.xy += normalize(away.xy + 1e-3) * exp(-d * d * .9) * .7;
-  vFade = smoothstep(6., 5., abs(p.y)) * step(aRnd, uAmount);
+  vFade = smoothstep(6., 5., abs(p.y)) * step(aRnd, uAmount) * smoothstep(aRnd * .6, aRnd * .6 + .4, uShow); // they swell into view one by one
   float wob = 1. + .10 * sin(uTime * 1.3 + aRnd * 60.);
   vec4 mv = viewMatrix * vec4(p, 1.);
   vec4 c = projectionMatrix * mv; vCentre = c.xy / c.w * .5 + .5;
@@ -55,7 +53,7 @@ void main(){
 
 export class Droplets {
   readonly mesh: Mesh;
-  readonly uniforms: Record<"uScene" | "uAspect" | "uAmount" | "uBurst" | "uDrift" | "uPointer", IUniform>;
+  readonly uniforms: Record<"uScene" | "uAspect" | "uAmount" | "uShow" | "uDrift" | "uPointer", IUniform>;
 
   constructor(shared: Record<string, IUniform>, scene: Texture, count: number) {
     const g = new InstancedBufferGeometry();
@@ -73,7 +71,7 @@ export class Droplets {
     g.setAttribute("aRnd", new InstancedBufferAttribute(new Float32Array(drops.map((d) => d.r)), 1));
     this.uniforms = {
       uScene: { value: scene }, uAspect: { value: new Vector2(1, 1) }, uAmount: { value: 1 },
-      uBurst: { value: 1 }, uDrift: { value: 0 }, uPointer: { value: new Vector3(99, 99, 0) },
+      uShow: { value: 0 }, uDrift: { value: 0 }, uPointer: { value: new Vector3(99, 99, 0) },
     };
     this.mesh = new Mesh(g, new ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...shared, ...this.uniforms },

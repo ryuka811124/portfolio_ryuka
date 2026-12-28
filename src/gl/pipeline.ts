@@ -1,7 +1,8 @@
 import {
-  BufferAttribute, BufferGeometry, Camera, HalfFloatType, LinearFilter, Mesh, NoBlending, Scene, ShaderMaterial,
-  Vector2, Vector4, WebGLRenderTarget, type IUniform, type Texture, type WebGLRenderer,
+  BufferAttribute, BufferGeometry, Camera, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, Scene, ShaderMaterial,
+  Vector2, Vector3, Vector4, WebGLRenderTarget, type IUniform, type Texture, type WebGLRenderer,
 } from "three";
+import { CLEARED, IMPACTS } from "@/opening/config";
 import { NOISE } from "./glsl";
 
 const VERT = /* glsl */ `varying vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }`;
@@ -19,7 +20,35 @@ void main(){
   h += uDrop.z * exp(-dot(d, d) / (uDrop.w * uDrop.w));
   gl_FragColor = vec4(clamp(h, -2., 2.), c.r, 0., 1.);
 }`;
-const COPY = /* glsl */ `varying vec2 vUv; uniform sampler2D uTex; void main(){ gl_FragColor = vec4(texture2D(uTex, vUv).rgb, 1.); }`;
+/**
+ * The reveal: a ring grows from every impact on the lens, and neighbouring rings flow together.
+ * front() is the distance inside the merged edge (negative = still dark); `out` points away from the impacts.
+ */
+const RINGS = /* glsl */ `
+uniform float uImpact; uniform vec3 uHits[${IMPACTS.length}];
+bool revealing(){ return uImpact < ${CLEARED.toFixed(2)}; }
+float front(vec2 uv, float aspect, float time, out vec2 away){
+  float sum = 0.; away = vec2(0.);
+  for (int i = 0; i < ${IMPACTS.length}; i++){
+    vec2 q = (uv - uHits[i].xy) * vec2(aspect, 1.);
+    float d = length(q), t = uImpact - uHits[i].z;
+    vec2 u = q / max(d, 1e-4);
+    float edge = (vnoise(vec3(u * 1.7 + float(i) * 5., time * .7)) - .5) * .15 + (vnoise(vec3(u * 3.2 + float(i), time)) - .5) * .03;
+    float grown = t < 0. ? -3. : t * .62 + t * t * .5;
+    float w = exp(clamp(13. * (grown - d + edge * smoothstep(0., .3, grown)), -60., 60.));
+    sum += w; away += u * w;
+  }
+  away /= max(sum, 1e-20);
+  return log(max(sum, 1e-20)) / 13.;
+}`;
+const COPY = /* glsl */ `
+varying vec2 vUv; uniform sampler2D uTex; uniform float uAspect, uTime;
+${NOISE}${RINGS}
+void main(){
+  vec3 c = texture2D(uTex, vUv).rgb;
+  if (revealing()) { vec2 away; c *= uImpact < 0. ? 0. : smoothstep(-.02, .05, front(vUv, uAspect, uTime, away)); }
+  gl_FragColor = vec4(c, 1.);
+}`;
 /** Dual-filter blur: wide, smooth bloom for few samples. */
 const DOWN = /* glsl */ `
 varying vec2 vUv; uniform sampler2D uTex; uniform vec2 uTexel; uniform float uFirst;
@@ -33,27 +62,34 @@ void main(){
   gl_FragColor = vec4(c / 12. * .85 + texture2D(uAdd, vUv).rgb, 1.);
 }`;
 const FINAL = /* glsl */ `
-varying vec2 vUv; uniform sampler2D uTex, uBloom, uWater; uniform vec2 uWaterTexel; uniform float uAspect, uTime, uReveal, uSeed;
-${NOISE}
+varying vec2 vUv; uniform sampler2D uTex, uBloom, uWater; uniform vec2 uWaterTexel; uniform float uAspect, uTime, uSeed;
+${NOISE}${RINGS}
 vec3 film(vec3 x){ x *= 1.12; return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
 void main(){
   vec2 uv = vUv, asp = vec2(uAspect, 1.);
   vec2 g = vec2(texture2D(uWater, uv + vec2(uWaterTexel.x, 0.)).r - texture2D(uWater, uv - vec2(uWaterTexel.x, 0.)).r,
                 texture2D(uWater, uv + vec2(0., uWaterTexel.y)).r - texture2D(uWater, uv - vec2(0., uWaterTexel.y)).r);
-  // the opening wave: a ring of water that clears the dark as it grows
-  vec2 q = (uv - .5) * asp; float r = length(q), a = atan(q.y, q.x);
-  float wob = (vnoise(vec3(cos(a) * 1.6, sin(a) * 1.6, uTime * .6)) - .5) * .22 + (vnoise(vec3(cos(a) * 5., sin(a) * 5., uTime)) - .5) * .05;
-  float front = uReveal * 1.5 - r + wob * smoothstep(0., .4, uReveal);
-  float crest = exp(-pow(front * 9., 2.)) * step(uReveal, .999);
-  vec2 off = -g * .055 + normalize(q + 1e-4) / asp * crest * .11;
+  vec2 q = (uv - .5) * asp; float r = length(q);
+  // the opening rings bend what they uncover
+  float crest = 0., rim = 0.; vec2 away = vec2(0.);
+  if (revealing() && uImpact > 0.) {
+    float f = front(uv, uAspect, uTime, away);
+    float calm = smoothstep(${CLEARED.toFixed(2)}, ${(CLEARED - 0.5).toFixed(2)}, uImpact);
+    crest = (exp(-pow(f * (f < 0. ? 17. : 7.), 2.)) - .4 * exp(-pow((f - .17) * 10., 2.)) + .16 * exp(-pow((f - .32) * 11., 2.))) * calm;
+    // an edge of water, not a glow: bright only where it faces the key light
+    float facing = pow(max(dot(away, normalize(vec2(-.5, .8))), 0.), 1.5) + .35 * pow(max(dot(away, normalize(vec2(.9, -.3))), 0.), 3.);
+    rim = (exp(-pow((f - .012) * 160., 2.)) + .22 * exp(-pow((f - .16) * 60., 2.))) * (.05 + facing) * calm;
+  }
+  vec2 off = -g * .055 + away / asp * crest * .085 * min(uAspect, 1.);
+  uv = 1. - abs(1. - abs(uv + off)); // mirrored at the frame, so the edge never smears
   vec3 c;
-  vec2 ca = (uv - .5) * dot(q, q) * .0035 + off * .06;
-  c.r = texture2D(uTex, uv + off - ca).r; c.g = texture2D(uTex, uv + off).g; c.b = texture2D(uTex, uv + off + ca).b;
-  c += texture2D(uBloom, uv + off).rgb * .20;
+  vec2 ca = (uv - .5) * dot(q, q) * .0035 + off * .03;
+  c.r = texture2D(uTex, uv - ca).r; c.g = texture2D(uTex, uv).g; c.b = texture2D(uTex, uv + ca).b;
+  c += texture2D(uBloom, uv).rgb * .20;
+  float lit = uImpact < 0. ? .15 : mix(.4, 1., smoothstep(.8, ${CLEARED.toFixed(2)}, uImpact));
   float spec = max(dot(normalize(vec3(-g * 7., 1.)), normalize(vec3(-.45, .75, .5))) - .49, 0.);
-  c += vec3(.55, .8, 1.) * spec * smoothstep(.004, .05, length(g)) * .5;
-  float open = smoothstep(-.02, .05, front);
-  c = c * mix(open, 1., step(.999, uReveal)) + vec3(.45, .78, 1.) * crest * (.10 + .5 * pow(vnoise(vec3(q * 9., uTime * 2.)), 3.));
+  c += vec3(.55, .8, 1.) * spec * smoothstep(.004, .05, length(g)) * .5 * lit;
+  c += vec3(.5, .8, 1.) * rim * .8;
   c *= 1. - .38 * smoothstep(.35, 1.05, r);
   c = film(c);
   c = pow(c, vec3(1. / 2.2));
@@ -64,7 +100,9 @@ void main(){
 /** Scene → droplets → bloom → screen, with a small water simulation bending the result. */
 export class Pipeline {
   readonly scene: WebGLRenderTarget;
-  readonly reveal = { value: 0 };
+  /** Seconds since the first impact of the opening; the screen is dark below 0 and clear from CLEARED. */
+  readonly impact = { value: -99 };
+  readonly hits = { value: IMPACTS.map((p) => new Vector3(...p)) };
   bloom = true;
   private mixed: WebGLRenderTarget;
   private levels: WebGLRenderTarget[] = [];
@@ -79,21 +117,22 @@ export class Pipeline {
 
   constructor(private renderer: WebGLRenderer, time: IUniform, samples: number, levels: number) {
     const rt = (o = {}) => new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, ...o });
-    this.scene = rt({ depthBuffer: true, samples });
+    this.scene = rt({ depthBuffer: true, samples, generateMipmaps: true, minFilter: LinearMipmapLinearFilter }); // small droplets read small copies
     this.mixed = rt();
     for (let i = 0; i < levels; i++) { this.levels.push(rt()); this.ups.push(rt()); }
     this.water = [rt(), rt()];
     this.water.forEach((w) => { w.setSize(256, 144); });
     const mat = (fragmentShader: string, uniforms: Record<string, IUniform>) =>
       new ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: NoBlending });
+    const rings = { uAspect: this.aspect, uTime: time, uImpact: this.impact, uHits: this.hits };
     this.m = {
       water: mat(WATER, { uPrev: { value: null }, uTexel: { value: new Vector2(1 / 256, 1 / 144) }, uDrop: { value: new Vector4() }, uAspect: this.aspect }),
-      copy: mat(COPY, { uTex: { value: this.scene.texture } }),
+      copy: mat(COPY, { uTex: { value: this.scene.texture }, ...rings }),
       down: mat(DOWN, { uTex: { value: null }, uTexel: { value: new Vector2() }, uFirst: { value: 0 } }),
       up: mat(UP, { uTex: { value: null }, uAdd: { value: null }, uTexel: { value: new Vector2() } }),
       final: mat(FINAL, {
         uTex: { value: this.mixed.texture }, uBloom: { value: null }, uWater: { value: null }, uWaterTexel: { value: new Vector2(1 / 256, 1 / 144) },
-        uAspect: this.aspect, uTime: time, uReveal: this.reveal, uSeed: { value: 0 },
+        ...rings, uSeed: { value: 0 },
       }),
     };
     this.quad.geometry.setAttribute("position", new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));

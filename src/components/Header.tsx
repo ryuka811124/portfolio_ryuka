@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { nav, site } from "@/content/site";
+import { bus } from "@/lib/bus";
 import { Mark } from "./Mark";
 import { FlowLink } from "./Transition";
 
@@ -21,8 +22,8 @@ export function Header() {
       <nav className="header-nav" aria-label="Main">
         {nav.map((n) => <FlowLink key={n.href} href={n.href}>{n.label}</FlowLink>)}
       </nav>
-      <button type="button" className="menu-button" aria-haspopup="dialog" onClick={() => menu.current?.showModal()}>Menu</button>
-      <dialog ref={menu} className="menu" aria-label="Menu" data-lenis-prevent>
+      <button type="button" className="menu-button" aria-haspopup="dialog" onClick={() => { menu.current?.showModal(); bus.stage?.hold(true); }}>Menu</button>
+      <dialog ref={menu} className="menu" aria-label="Menu" onClose={() => bus.stage?.hold(false)} data-lenis-prevent>
         <button type="button" className="menu-button" onClick={close}>Close</button>
         <nav aria-label="Menu">
           {nav.map((n) => <FlowLink key={n.href} href={n.href} onClick={close}>{n.label}</FlowLink>)}
