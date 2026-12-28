@@ -1,0 +1,32 @@
+# RYUKA
+
+**Where Technology Takes Form.** An engineering portfolio with a real-time 3D dragon that forms out of water.
+
+![The RYUKA dragon coiled through the letters RYUKA](public/og.jpg)
+
+Built with Next.js 16, React 19, TypeScript, Three.js (WebGL 2 with custom shaders) and Lenis.
+
+## Run it
+
+Needs Node.js 20.9 or newer.
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm run build      # production build
+npm run typecheck
+```
+
+## Edit it
+
+| What | Where |
+| --- | --- |
+| Name, email, links, philosophy, expertise | `src/content/site.ts` |
+| Case studies | `src/content/work.ts` |
+| Colors, type, layout | `src/app/globals.css` |
+| Camera positions and the dragon's poses | `src/gl/poses.ts` |
+| The dragon's head and legs | `tools/sculpt/`, then `npm run sculpt` |
+
+Set `NEXT_PUBLIC_SITE_URL` to the site's address when you deploy, so shared links show the preview image.
+
+The design, storyboard and interaction notes are in [docs/DESIGN.md](docs/DESIGN.md).

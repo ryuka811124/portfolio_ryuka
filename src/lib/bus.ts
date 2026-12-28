@@ -1,0 +1,27 @@
+import type { ShotName } from "@/gl/poses";
+
+/** The page and the WebGL stage share this small contract, so either works without the other. */
+export interface StageApi {
+  setShot(from: ShotName, to?: ShotName, t?: number): void;
+  wake(x?: number, y?: number): void;
+  open(instant?: boolean): void;
+  setStill(still: boolean): void;
+}
+
+export const bus: { stage: StageApi | null } = { stage: null };
+
+const KEY = "ryuka-motion";
+
+/** Calm mode: the visitor's saved choice first, then the system setting. */
+export function wantsStill() {
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(KEY); } catch { /* storage blocked */ }
+  return saved ? saved === "still" : matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export function saveStill(still: boolean) {
+  try { localStorage.setItem(KEY, still ? "still" : "moving"); } catch { /* storage blocked */ }
+  document.documentElement.dataset.motion = still ? "still" : "moving";
+  bus.stage?.setStill(still);
+  dispatchEvent(new CustomEvent("ryuka:motion"));
+}

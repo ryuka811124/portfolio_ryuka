@@ -1,0 +1,171 @@
+# RYUKA design documentation
+
+**Where Technology Takes Form.** Everything described here is built; file names point to the implementation.
+
+## 1. Art direction
+
+One idea runs through the site: **a dragon forms out of water, and the visitor travels along its body.** The dragon is not decoration placed behind sections. Each chapter is a different place on it.
+
+| Theme | What it means | Where it shows |
+| --- | --- | --- |
+| Water | Fluidity, adaptability | Loading drop, opening wave, floating droplets, ripples under the pointer, page transition, caustic light on the scales |
+| Dragon | Strength, identity | Wordmark scene, every chapter's camera position, contact ring |
+| Technology | Engineering, precision | Procedural geometry, line drawings that explain each project, plain factual writing |
+
+Principles:
+
+- **Photographed, not rendered as a game.** Long lens, low key, one overhead panel for silver and one narrow ice-blue strip for the edge. No glow without a reason.
+- **An eastern dragon.** A long body that behaves like a current. It is an original sculpt, not a stock model.
+- **Editorial calm.** One statement per screen, large type, wide margins, few boxes.
+- **The mark is the idea.** A drop of water whose highlight is the slit of a dragon's eye. The loader fills it, then opens it.
+
+## 2. Color
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--void` | `#05070A` | Page ground |
+| `--ink` | `#0A0E12` | Figure ground |
+| `--charcoal` | `#141A20` | Raised surfaces |
+| `--steel` | `#8F9EA9` | Secondary text, hairlines in figures |
+| `--silver` | `#C6D1D9` | Body text |
+| `--white` | `#EEF4F7` | Headings |
+| `--ice` | `#A5DBF5` | Accent text, focus ring |
+| `--ice-deep` | `#4A9FCB` | Underlines, filled areas in figures |
+| `--line` | ice at 17 % | Dividers and plate edges |
+
+Ice blue marks the thing to follow: a link, the data in a figure, a signal on a whisker. It is never a background.
+On `--void`, all four text colors exceed WCAG AA (4.5:1). Text over the dragon always has a dark gradient behind it.
+
+## 3. Typography
+
+| Role | Face | Size |
+| --- | --- | --- |
+| Statement | Marcellus | `clamp(2.5rem, 1.2rem + 5.2vw, 6.25rem)` / 1.03 |
+| Title | Marcellus | `clamp(2.1rem, 1.3rem + 3vw, 4.25rem)` / 1.06 |
+| Lede | Zalando Sans | `clamp(1.0625rem, …, 1.375rem)` / 1.55 |
+| Body | Zalando Sans | 1.0625rem / 1.65 |
+| Small | Zalando Sans | 0.875rem |
+
+Marcellus has flared strokes, as if cut in stone, and gives the name its weight. Zalando Sans is neutral and stays out of the way. Both are self-hosted through `next/font`.
+
+## 4. Design system
+
+- **Space:** `--gutter` (page margin), `--gap` (between related blocks), `--chapter` (between sections).
+- **Shape:** a drop on its side, with three round corners and one near-square. Used for the button and the project plates only.
+- **Motion curve:** `--flow`, `cubic-bezier(.2, .7, .1, 1)`: quick to leave, long to settle.
+- **Controls:** button (silver, fills with ice from its point), link (ice underline), text button, switch. All are at least 44 px tall.
+- **Figures:** silver lines are structure; ice is what the drawing follows.
+
+Tokens and components are in `src/app/globals.css`.
+
+## 5. Sitemap
+
+```
+/                          Home
+  #philosophy              About and engineering philosophy
+  #expertise               Four disciplines
+    #systems  #applications  #ai  #bots
+  #work                    Selected work
+  #contact                 Contact
+/work/hinata               System Development
+/work/github-repo-scan     Application Development
+/work/sakiyomi             AI & Automation
+/work/work-hours-bot       Bots & Integrations
+```
+
+## 6. Layouts
+
+Desktop (from 768 px): text keeps to the left, the dragon to the right.
+
+```
+HERO                                DISCIPLINE
+┌──────────────────────────────┐   ┌──────────────────────────────┐
+│ ◆ RYUKA         nav nav nav  │   │ ◆ RYUKA         nav nav nav  │
+│      ╭────body────╮          │   │ The eye                      │
+│  R  Y  U  K  A     │         │   │ AI & Automation     ╱ horns  │
+│  ╰──body──╯  ◄ head ┘        │   │ text                ◉ eye    │
+│ Where Technology   text      │   │ ───────────         scales   │
+│ Takes Form.        [button]  │   │ link                         │
+└──────────────────────────────┘   └──────────────────────────────┘
+WORK                                CONTACT
+┌──────────────────────────────┐   ┌──────────────────────────────┐
+│ Selected work                │   │ Bring the problem.   ╭────╮  │
+│ ╭ text        │   figure   ╮ │   │ We’ll find its form. │ring│  │
+│ ╭ figure      │     text   ╮ │   │ address  [button]    ╰──◄─╯  │
+└──────────────────────────────┘   └──────────────────────────────┘
+```
+
+Phone: the camera has its own set of shots. The dragon takes the upper half, the text the lower.
+
+```
+┌──────────┐  ┌──────────┐  ┌──────────┐
+│◆     Menu│  │◆     Menu│  │◆     Menu│
+│ ╭─body─╮ │  │  scales  │  │  ╭────╮  │
+│ R Y U K A│  │   ◉      │  │  │ring│  │
+│  head    │  │──────────│  │  ╰──◄─╯  │
+│ tagline  │  │ The eye  │  │ Bring the│
+│ [button] │  │ AI & …   │  │ problem. │
+└──────────┘  └──────────┘  └──────────┘
+```
+
+## 7. Animation storyboard
+
+| Time | Screen | Implementation |
+| --- | --- | --- |
+| 0 – 2.6 s | A drop hangs in the dark and fills. The number climbs from 0 to 100 with real loading progress, and never backwards | `Experience.tsx` |
+| At 100 | The drop's highlight narrows into a slit pupil, swells and breaks | `.loader[data-phase]` |
+| + 0 – 2.1 s | A ring of water clears the screen, bending what it uncovers. Droplets fly out to their places | `pipeline.ts`, `droplets.ts` |
+| + 0.4 – 4 s | Thousands of scales gather out of the water, from head to tail | `formed()` in `glsl.ts` |
+| + 1.5 – 3.9 s | The silver letters surface, left to right | `wordmark.ts` |
+| + 3.5 s | A pulse of light runs from head to tail. The dragon is awake | `Stage.wake` |
+| Scroll | Hero → flank → study → spine → scales → eye → whiskers → distance → ring | `poses.ts` |
+| Page change | Dark water rises over the page, then drains upward | `Transition.tsx` |
+
+A second visit in the same tab shortens the loader to under a second.
+
+## 8. Components
+
+```
+app/layout
+├─ Experience            loader, canvas, scroll-to-camera link
+│   └─ gl/Stage          clock, camera, quality control
+│       ├─ Spine         body line: springs, arc length, frames
+│       ├─ Dragon        head, legs, scales, fins, mane, whiskers
+│       ├─ Wordmark      struck-silver letters
+│       ├─ Droplets      refracting water
+│       └─ Pipeline      water simulation, bloom, final grade
+├─ TransitionProvider    page transition, smooth scroll
+│   ├─ Header            navigation, phone menu (native dialog)
+│   ├─ page              sections with data-shot="…"
+│   └─ footer            motion switch
+content/site.ts, work.ts all copy and project facts
+tools/sculpt             offline sculpting: distance fields → mesh → binary
+```
+
+A section chooses its camera with one attribute, `data-shot="eye"`. The page and the 3D scene share only the small interface in `lib/bus.ts`, so each works without the other.
+
+## 9. Interactions
+
+| Input | Response |
+| --- | --- |
+| Move the pointer | The head turns to follow, droplets part, the water ripples |
+| Click or tap empty space | Ripple, and a pulse of light along the body |
+| “Wake the dragon” | The same pulse, for keyboard users |
+| Scroll | The camera moves between shots. Normal scrolling is never blocked |
+| Hover a plate | Edge turns to ice, the line in the figure starts to flow |
+| “Pause motion” | Stops all ambient movement. The choice is remembered |
+
+## 10. Accessibility
+
+- The canvas is hidden from assistive technology. The name is a real `h1`, and every word is HTML.
+- `prefers-reduced-motion` starts the site in calm mode: no undulation, smooth scroll or transitions. The 3D scene redraws only when the view changes.
+- Skip link, visible focus, ordered headings, native dialog for the phone menu, labelled progress bar.
+- Without WebGL a still image replaces the scene. Without JavaScript all content is visible.
+
+## 11. Performance
+
+- No textures or environment maps. The studio lighting is a formula, and the head and legs are small binaries (about 0.9 MB before compression, 0.3 MB in the light version).
+- Phones and machines with four or fewer cores get lighter geometry, fewer droplets and lower resolution.
+- The stage measures its own frame time and lowers resolution when frames run long.
+- The 3D code loads separately from the page, and pages are static HTML.
+- **Not yet measured:** frame rate on real graphics hardware. Development used software rendering only.
